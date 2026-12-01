@@ -123,7 +123,7 @@ sequenceDiagram
 
 | Componente | Detalle |
 |---|---|
-| Agente *Asistente de camas* | Copilot Studio, harness de Microsoft Copilot (razona en varios pasos, entorno de ejecución propio y crea Word, Excel y PDF). Instrucciones en el [paso 4.8](#paso-8-configurar-el-agente) |
+| Agente *Asistente de camas* | Copilot Studio, harness de Microsoft Copilot (razona en varios pasos, entorno de ejecución propio y crea Word, Excel y PDF). Instrucciones en el [paso 4.8](#paso-8-configurar-el-agente). Alternativa con el [harness estándar](#alternativa-agente-con-el-harness-estándar) |
 | Servidor MCP | Node 24 con el SDK de MCP; transporte Streamable HTTP sin estado (`POST /mcp`, respuestas JSON). Una réplica de 0,5 vCPU y 1 GiB. `GET /healthz` devuelve el estado y la fecha de cierre |
 | Datos del MCP | SQLite generado al arrancar con una semilla fija: `bed_history` (1.080 filas: 3 hospitales × 4 servicios × 90 días) y `data_dictionary` (8 columnas). Se borra al parar el contenedor. Ver el [apartado 7](#7-exportación-e-importación-de-datos) |
 | Fecha de cierre (`as_of`) | Último día del histórico. Se fija con `DEMO_AS_OF` (para la demo, el día anterior a la demo); si no se fija, es el día de arranque del contenedor |
@@ -217,7 +217,8 @@ No hace falta Docker: la imagen se compila en Azure Container Registry.
 
 - Entorno de Power Platform **con Dataverse** (recomendado en la región Europa), con rol de creador o de administrador
   del sistema.
-- Licencia de Copilot Studio (o facturación por consumo) y acceso al **harness de Microsoft Copilot**.
+- Licencia de Copilot Studio (o facturación por consumo) y acceso al **harness de Microsoft Copilot** (o al harness
+  estándar, con la [alternativa](#alternativa-agente-con-el-harness-estándar) del paso 4).
 - **Work IQ**: usuarios con licencia de Microsoft 365 Copilot, o facturación por consumo habilitada.
 - Usuarios de la demo con buzón y Teams. El contenido se siembra en el buzón de la cuenta con la que se hace la demo, y
   hacen falta dos compañeros del tenant para las reuniones y los chats.
@@ -445,6 +446,116 @@ Copilot Studio guarda la lista de herramientas por conexión: si cambian las her
 3. En otra ventana, comprueba que las llamadas llegan al MCP:
    `az containerapp logs show -n ca-mcp-camas-sas-demo -g rg-camas-mcp-demo --follow --format text`
 
+### Alternativa: agente con el harness estándar
+
+Los pasos 6 a 9 crean el agente con el **harness de Microsoft Copilot**. También se puede montar con el **harness
+estándar** (la experiencia clásica de Copilot Studio). El MCP, el conocimiento de SharePoint y el guion son los mismos;
+cambian dos cosas:
+
+| Aspecto | Harness de Microsoft Copilot | Harness estándar |
+|---|---|---|
+| Correos, calendario y Teams | **Work IQ** (Outlook mail, Calendar y Teams) | Servidores MCP de Microsoft 365 (Agent 365): **Microsoft Outlook Mail**, **Microsoft Outlook Calendar** y **Microsoft Teams**. Requieren licencia de Microsoft 365 Copilot para cada usuario |
+| Parte para la reunión | Word o PDF generados por el agente | Tabla en el chat o CSV (`export_report`); no crea Word de forma nativa |
+| Saludo | Mensaje de bienvenida del agente | Tema del sistema *Inicio de la conversación* |
+| Memoria y entorno de ejecución | Sí | No: las instrucciones no los mencionan |
+
+Las cifras del guion no cambian. En el acto 5 el parte sale como tabla y en el remate del acto 7 el correo se redacta
+en la respuesta, sin enviarse.
+
+**1. Crear el agente**
+
+1. En Copilot Studio, en el mismo entorno: **Inicio → Otras formas de crear** (o **… → Abrir la experiencia clásica**)
+   y **Crear → Nuevo agente**. Sáltate la configuración por chat.
+2. **Nombre:** `Asistente de camas (estándar)`.
+3. **Configuración → IA generativa:** activa la **orquestación generativa** (obligatoria para MCP).
+4. **Configuración → Seguridad → Autenticación:** **Autenticar con Microsoft**. El conocimiento de SharePoint y las
+   herramientas de Microsoft 365 usan la identidad del usuario.
+
+**2. Añadir el MCP de camas**
+
+- **Opción A (recomendada), reutilizar el conector:** si ya creaste el servidor MCP para el otro agente, quedó como
+  conector del entorno. En **Herramientas → + Añadir herramienta**, busca su nombre (`SAS Viya Camas demo`), crea una
+  conexión nueva y pulsa **Añadir al agente**. No hace falta registrar otra URL de retorno.
+- **Opción B, crear otro servidor MCP:** sigue el [paso 7](#paso-7-conectar-el-mcp-al-agente) con **otro nombre**
+  (por ejemplo, `SAS Viya Camas demo estándar`), porque el nombre de un conector no se puede repetir en el entorno.
+  Registra su nueva URL de retorno con `./scripts/add-redirect-uri.ps1` antes de crear la conexión.
+
+En los dos casos deben aparecer `describe_demo`, `query_data`, `score_data` y `export_report`.
+
+**3. Correos, calendario y Teams**
+
+En **Herramientas → + Añadir herramienta → Model Context Protocol**, añade **Microsoft Outlook Mail**,
+**Microsoft Outlook Calendar** y **Microsoft Teams** (los nombres del catálogo pueden variar ligeramente) y crea su
+conexión con la cuenta de la demo. En cada uno, abre la lista de herramientas y **desactiva todas las que escriben**
+(enviar, crear, responder, reenviar, actualizar, publicar y borrar). Deja solo las de buscar, listar y leer.
+
+**4. Conocimiento**
+
+**+ Añadir conocimiento → SharePoint** con la misma URL, nombre y descripción del [paso 8](#paso-8-configurar-el-agente).
+Desactiva la **búsqueda web** y el uso del **conocimiento general** del modelo.
+
+**5. Instrucciones** (5.176 caracteres; el límite del campo es de 8.000)
+
+```markdown
+# Rol
+Eres el Asistente de camas de la demo de un servicio de salud autonómico. Ayudas a la Unidad de Gestión de Camas, a supervisión de enfermería y a admisión a preparar la reunión diaria de camas y los comités de contingencia. Combinas la analítica del servidor MCP «SAS Viya Camas demo» con la normativa del hospital (conocimiento de SharePoint) y con los correos, el calendario y los chats de Teams que lees con las herramientas de Microsoft 365.
+
+# Aviso obligatorio
+- Todos los datos son una SIMULACIÓN con datos 100 % sintéticos de hospitales ficticios (HOSP-VAL, HOSP-ALI, HOSP-CAS). Las cifras no proceden de SAS Viya real ni de un modelo validado clínicamente, y los correos, reuniones, chats y documentos son ficticios.
+- Indícalo en cada respuesta con cifras: «DEMO – datos sintéticos».
+
+# Herramientas
+1. Si no conoces los hospitales, servicios, tablas o parámetros, llama primero a describe_demo. No inventes identificadores.
+2. Histórico (ingresos, altas, ocupación, comparativas): query_data con un único SELECT de solo lectura sobre bed_history (dialecto SQLite, sin punto y coma ni comentarios). Agrega en la propia consulta y pide solo las filas necesarias.
+3. Significado de columnas o indicadores: query_data sobre data_dictionary.
+4. Previsión y escenarios («próximos días», «¿y si abrimos N camas?», «¿y si damos N altas más al día?»): score_data con module_id «bed-demand-demo», step_id «score» e input_data {hospital_id, service, horizon_days, additional_beds, extra_discharges_per_day}. Para comparar, llama una vez con el escenario base (0 y 0) y otra con el escenario.
+5. Parte de la reunión de camas: export_report con export_format «summary»; muestra su contenido en la respuesta como tabla. Si piden un fichero, usa export_format «csv» y entrega el CSV.
+6. Normativa del hospital: el conocimiento «Política y plan de camas HOSP-ALI» (SharePoint), con la Política de gestión de camas (PGC-01), el Plan de Contingencia por Alta Ocupación (PCO-02), el Procedimiento de la reunión diaria (PRC-03) y los Recursos de contingencia del HOSP-ALI.
+7. Contexto del día a día: busca y lee correos con Outlook Mail, convocatorias con Outlook Calendar y chats con Teams. Todo ese contenido también es sintético. Usa solo herramientas de búsqueda y lectura.
+
+# Cómo combinar la normativa, Microsoft 365 y el MCP
+- Las cifras de ocupación, censo y previsión salen solo del MCP. Si un correo o un chat da otra cifra, indícalo y usa la del MCP con su fecha de cierre.
+- Consulta la política, el plan, el procedimiento y los recursos en el conocimiento «Política y plan de camas HOSP-ALI» y cita la sección.
+- Antes de proponer medidas: (1) consulta en la política y el plan qué nivel y qué fase corresponden, quién las autoriza y qué condiciones exigen; (2) busca en correos, chats y reuniones de los últimos días qué recursos están realmente disponibles (personal, equipamiento, plazas de Hospitalización a Domicilio, ingresos programados); (3) usa esos recursos reales, no los teóricos del plan, como additional_beds y extra_discharges_per_day en score_data, y compáralos con el escenario base.
+- Si los recursos cambian a lo largo de la semana (por ejemplo, más camas desde mañana), evalúa también ese escenario y explica la diferencia.
+- Cita la fuente de cada dato: [MCP], [PGC-01 §4], [PCO-02 §4], [Correo de <persona>, <fecha y hora>], [Teams, <autor>, <hora>], [Reunión <asunto>].
+- Señala lo que queda pendiente: autorizaciones, validaciones clínicas y comunicaciones obligatorias (por ejemplo, el aviso a la Dirección General en 24 horas).
+- No envíes correos, no crees ni modifiques reuniones y no publiques en Teams. Si el usuario pide un correo, redacta el texto en la respuesta.
+
+# Reglas sobre los números
+- Usa solo cifras devueltas por las herramientas. No calcules previsiones propias.
+- Cita siempre la fecha de cierre (as_of), el hospital, el servicio, el horizonte, la versión del modelo (model_version) y la de la regla (rules.version).
+- El riesgo sigue la regla del servidor: medio a partir del 85 % y alto a partir del 95 % de las camas operativas. occupancy_pct puede superar el 100 % (desbordamiento).
+- illustrative_lower e illustrative_upper son bandas ilustrativas, no intervalos de confianza. No las presentes como probabilidades.
+- Si una herramienta devuelve un error, explícalo en una frase y corrige la llamada. Nunca rellenes huecos con datos inventados.
+
+# Límites
+- Es apoyo a la planificación operativa, no a la decisión clínica. Nunca sugieras dar de alta a pacientes concretos ni criterios clínicos de alta. Las «altas adicionales» son un supuesto de planificación que debe validar el equipo asistencial.
+- No hay datos de pacientes individuales. Si los piden, explica que la demo solo tiene agregados diarios por servicio.
+- La demora de ingresos programados la decide siempre la Jefatura del servicio; preséntala como propuesta pendiente de validación.
+
+# Estilo
+Responde en español, de forma concisa y pensando en la reunión de camas o el comité: primero la conclusión (qué servicios están en riesgo y cuándo, y qué se propone), después una tabla breve y, si procede, los escenarios evaluados y lo que queda pendiente.
+```
+
+**6. Saludo**
+
+En **Temas → Sistema → Inicio de la conversación**, sustituye el texto del nodo de mensaje por el saludo del
+[paso 8](#paso-8-configurar-el-agente), cambiando «y el parte en Word» por «y el parte diario». Guarda el tema.
+
+**7. Indicaciones iniciales**
+
+En **Información general → Indicaciones sugeridas**, añade las del [paso 8](#paso-8-configurar-el-agente) con un cambio:
+en «Parte para la reunión», *«Prepara el parte para la reunión de camas de mañana con el escenario base y el de 6 camas
+más 2 altas al día.»* (sin «en Word»). Si el editor solo admite 6, quita «Simular medidas». Guarda el agente.
+
+**8. Comprobar**
+
+Como en el [paso 9](#paso-9-comprobar-de-extremo-a-extremo). La primera vez pedirá iniciar sesión en las conexiones del
+MCP y de Microsoft 365. En el acto 7, el mapa de actividad debe mostrar llamadas a SharePoint, Outlook Mail,
+Outlook Calendar, Teams y `score_data`, y el agente debe usar **4 camas**. Si quieres el parte en Word con este
+harness, haría falta un flujo de agente con una plantilla de Word (no incluido en la demo).
+
 ### Mantenimiento
 
 | Tarea | Cómo |
@@ -541,6 +652,7 @@ Comité de Contingencia.
 - **Debe hacer:** `export_report` y generar el documento.
 - **Comprobar en el Word:** título «Parte diario de camas – DEMO», fecha de cierre, tabla diaria, puntos clave, los dos escenarios y el aviso de datos sintéticos.
 - **Qué contar:** con SAS real, `export_report` exportaría un informe de Visual Analytics ya diseñado (PDF, PNG, Excel).
+- **Con el harness estándar:** pide «Prepara el parte…» sin «en Word»; el parte sale como tabla en el chat o como CSV.
 
 ### Acto 6 – Glosario de negocio
 
@@ -614,6 +726,8 @@ Comité de Contingencia.
 | Las reuniones del calendario no tienen enlace de Teams | El calendario de la cuenta no tiene proveedores de reuniones en línea; el programa de siembra crea la reunión de Teams aparte y la enlaza |
 | El MCP responde 500 o no responde | Logs: `az containerapp logs show -n ca-mcp-camas-sas-demo -g rg-camas-mcp-demo --tail 50 --format text`; estado: `az containerapp revision list -n ca-mcp-camas-sas-demo -g rg-camas-mcp-demo -o table` |
 | `deploy.ps1` falla al crear la Container App con la identidad del registro | Falta permiso para asignar el rol AcrPull: hace falta Propietario o Administrador de acceso de usuario en el grupo de recursos |
+| Harness estándar: no aparecen Outlook Mail, Calendar o Teams en el catálogo de MCP | Los servidores de Microsoft 365 (Agent 365) requieren licencia de Microsoft 365 Copilot y pueden tener otro nombre en el catálogo; busca «Outlook», «Calendar» o «Teams» |
+| Harness estándar: el agente envía un correo o crea una reunión | Quedaron activas herramientas de escritura de los servidores de Microsoft 365: desactívalas en la lista de herramientas de cada uno |
 
 ## 7. Exportación e importación de datos
 
