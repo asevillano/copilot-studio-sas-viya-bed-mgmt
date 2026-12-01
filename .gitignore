@@ -1,0 +1,18 @@
+# Datos del tenant y material privado (no se publican)
+config.local.json
+DESPLIEGUE-LOCAL.md
+*.mp4
+*.pptx
+datos-sinteticos/
+**/deployment.json
+**/seed/.estado-siembra.json
+*.credential.xml
+
+# Dependencias y artefactos
+node_modules/
+__pycache__/
+*.pyc
+*.db
+coverage/
+.env
+~$*

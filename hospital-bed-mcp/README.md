@@ -1,0 +1,636 @@
+# Demo: gestión de camas con Copilot Studio y el MCP de SAS Viya (simulado)
+
+1. [Introducción](#1-introducción)
+2. [Arquitectura y seguridad](#2-arquitectura-y-seguridad)
+3. [Prerrequisitos](#3-prerrequisitos)
+4. [Despliegue desde cero](#4-despliegue-desde-cero)
+5. [Guion de la demo](#5-guion-de-la-demo)
+6. [Solución de problemas](#6-solución-de-problemas)
+7. [Exportación e importación de datos](#7-exportación-e-importación-de-datos)
+
+## 1. Introducción
+
+Demo para un servicio de salud autonómico del **caso de uso 1 de SAS Viya en sanidad: previsión de
+demanda y gestión de camas**. Un agente de **Copilot Studio**, el *Asistente de camas*, ayuda a la Unidad de Gestión de
+Camas a preparar la reunión diaria de camas y el Comité de Contingencia. Combina tres fuentes:
+
+- **Analítica de SAS Viya por MCP:** histórico de camas, previsión de ocupación a 7 días con escenarios y parte diario.
+  Como no hay un SAS Viya disponible, un **servidor MCP propio en Azure Container Apps** imita la forma de las
+  herramientas del [SAS Viya MCP Server](https://github.com/sassoftware/sas-mcp-server) (`query_data`, `score_data`,
+  `export_report`) con datos sintéticos.
+- **Normativa del hospital:** política de gestión de camas, plan de contingencia, procedimiento de la reunión diaria y
+  recursos de contingencia en **SharePoint**, añadidos al agente como conocimiento.
+- **Contexto del día a día con Work IQ:** correos y convocatorias de **Outlook**, y reuniones y chats de **Teams**.
+
+La historia de la demo: Medicina Interna del hospital ficticio HOSP-ALI lleva 5 días por encima del 95 % de ocupación.
+El plan de contingencia prevé 6 camas supletorias, pero los correos y Teams dicen que hoy solo hay 4 utilizables (por
+personal y oxígeno). El agente lo descubre, simula ese escenario en «SAS» y prepara la propuesta para el Comité.
+
+> **Todo es sintético y no es SAS.** Hospitales HOSP-VAL, HOSP-ALI y HOSP-CAS ficticios; 4 servicios y 90 días de
+> histórico; personas, correos, chats y documentos inventados. La previsión es un modelo simple y explicable, no un
+> modelo de SAS ni validado clínicamente. Cada respuesta del MCP lo indica (`synthetic: true`,
+> `backend: local-simulator-not-sas`).
+
+### Qué cambia con el SAS Viya MCP Server real (expectativa del cliente)
+
+| Aspecto | SAS Viya MCP Server | Esta demo |
+|---|---|---|
+| `score_data` | Puntúa un módulo de SAS Micro Analytic Service **ya publicado**; no entrena. El cliente necesita construir y publicar el modelo de previsión (por ejemplo, con AutoML o Model Studio) | Función de previsión en el código (`bed-demand-demo`) |
+| `export_report` | Exporta un informe de **Visual Analytics ya diseñado** (PDF, PNG, Excel…) | Genera el parte en el momento (Markdown o CSV); el agente lo convierte en Word |
+| `query_data` | FedSQL sobre tablas CAS | SQLite: las consultas que genera el agente pueden variar |
+| Identidad | Cada llamada con los permisos de SAS Viya del usuario (SAS Logon) | Entra ID con el rol `Camas.Lector`; sin permisos por hospital ni por fila |
+| Autenticación en Copilot Studio | OAuth 2.0 → *Dynamic discovery* (registro dinámico de clientes) | OAuth 2.0 → *Manual*, porque Entra ID no admite el registro dinámico |
+| Herramientas | 115-137, en bloques que se activan por separado | 4 |
+| Vistas interactivas | Solo en Microsoft 365 Copilot; en Copilot Studio llegan como texto | Texto |
+| Red | El servidor necesita una URL HTTPS pública (punto delicado si SAS Viya está en los servidores del hospital) | ACA con ingreso público |
+
+## 2. Arquitectura y seguridad
+
+```mermaid
+flowchart LR
+  U["Supervisora de camas<br/>(Teams o web)"] --> A
+
+  subgraph CS["Copilot Studio · entorno de Power Platform"]
+    A["Asistente de camas<br/>harness Microsoft Copilot<br/>orquestación generativa"]
+    K["Conocimiento<br/>SharePoint"]
+    W["Work IQ<br/>Outlook mail · Calendar · Teams"]
+    C["Herramienta MCP<br/>SAS Viya Camas demo<br/>OAuth 2.0 manual"]
+    A --> K
+    A --> W
+    A --> C
+  end
+
+  subgraph M365["Microsoft 365 (contenido sintético)"]
+    SP["Sitio Gestión de Camas (demo)<br/>PGC-01 · PCO-02 · PRC-03 · recursos"]
+    OL["Buzón y calendario<br/>correos · reuniones · Comité"]
+    TM["Teams<br/>chat de camas · chat de la reunión"]
+  end
+  K --> SP
+  W --> OL
+  W --> TM
+
+  subgraph ENTRA["Microsoft Entra ID"]
+    APPC["App cliente<br/>Camas MCP Demo - Copilot Studio"]
+    APPA["App API<br/>ámbito Beds.Read · rol Camas.Lector"]
+  end
+  C -. "token delegado del usuario" .-> APPC
+  APPC -. "consentimiento de administrador" .-> APPA
+
+  subgraph AZ["Azure · grupo de recursos · Spain Central"]
+    ACA["Container App<br/>ca-mcp-camas-sas-demo<br/>Node 24 · MCP Streamable HTTP"]
+    DB[("SQLite temporal en el contenedor<br/>bed_history · data_dictionary")]
+    ACR["Container Registry"]
+    LA["Log Analytics<br/>auditoría de llamadas"]
+    ACA --> DB
+    ACR -- "imagen (AcrPull con identidad gestionada)" --> ACA
+    ACA --> LA
+  end
+  C -- "HTTPS POST /mcp + Bearer" --> ACA
+```
+
+Flujo de autenticación de una llamada al MCP:
+
+```mermaid
+sequenceDiagram
+  participant U as Usuario
+  participant CS as Copilot Studio
+  participant E as Entra ID
+  participant M as MCP en ACA
+  U->>CS: Pregunta
+  CS->>E: Inicio de sesión del usuario (primera vez, OAuth 2.0)
+  E-->>CS: Token v2 (aud = app API, scp = Beds.Read, roles = Camas.Lector)
+  CS->>M: POST /mcp con Authorization: Bearer
+  M->>E: Claves públicas (JWKS) del tenant
+  M->>M: Valida firma, emisor, audiencia, tenant, ámbito y rol
+  M-->>CS: Resultado de la herramienta (con aviso de datos sintéticos)
+  M->>M: Registra usuario, herramienta y modelo en el log
+```
+
+### Componentes
+
+| Componente | Detalle |
+|---|---|
+| Agente *Asistente de camas* | Copilot Studio, harness de Microsoft Copilot (razona en varios pasos, entorno de ejecución propio y crea Word, Excel y PDF). Instrucciones en el [paso 4.8](#paso-8-configurar-el-agente) |
+| Servidor MCP | Node 24 con el SDK de MCP; transporte Streamable HTTP sin estado (`POST /mcp`, respuestas JSON). Una réplica de 0,5 vCPU y 1 GiB. `GET /healthz` devuelve el estado y la fecha de cierre |
+| Datos del MCP | SQLite generado al arrancar con una semilla fija: `bed_history` (1.080 filas: 3 hospitales × 4 servicios × 90 días) y `data_dictionary` (8 columnas). Se borra al parar el contenedor. Ver el [apartado 7](#7-exportación-e-importación-de-datos) |
+| Fecha de cierre (`as_of`) | Último día del histórico. Se fija con `DEMO_AS_OF` (para la demo, el día anterior a la demo); si no se fija, es el día de arranque del contenedor |
+| Modelo de previsión | `synthetic-weekday-trend-1.0.0`: media por día de la semana de los últimos 28 días para ingresos y altas, y balance diario del censo. Regla de riesgo `bed-pressure-1.0.0`: medio desde el 85 % y alto desde el 95 % |
+| Conocimiento de SharePoint | Carpeta `Gestion-de-Camas-HOSP-ALI` del sitio *Gestión de Camas (demo)* (grupo privado de Microsoft 365) |
+| Work IQ | Solo Outlook mail, Calendar y Teams. SharePoint llega por el conocimiento: con Work IQ, el agente descargaba los documentos y no conseguía extraer su texto |
+| Contenido de Microsoft 365 | 4 documentos, 7 correos, 3 reuniones de Teams y 2 chats sintéticos, fechados respecto al día de la demo. Se crean con [../contenido-m365](../contenido-m365/README.md) |
+
+Herramientas del MCP (todas de solo lectura, `readOnlyHint`):
+
+| Herramienta | Equivalente en SAS | Qué hace en la demo |
+|---|---|---|
+| `describe_demo` | Descubrimiento (`list_castables`, `get_castable_columns`…) | Hospitales, servicios, tablas, módulo, informe y limitaciones |
+| `query_data` | `query_data` (FedSQL sobre CAS) | Un SELECT de solo lectura (SQLite) sobre `bed_history` o `data_dictionary` |
+| `score_data` | `score_data` (módulo MAS publicado) | Previsión de 1 a 14 días con escenarios (`additional_beds`, `extra_discharges_per_day`) y nivel de riesgo |
+| `export_report` | `export_report` (informe de Visual Analytics) | Parte diario de camas en Markdown o CSV, devuelto como texto |
+
+Ninguna empieza por `catalog_`: ese prefijo rompe Copilot Studio con el error MCS-2011.
+
+### Código
+
+| Ruta | Contenido |
+|---|---|
+| `src/server.js` | Arranque: configuración, base de datos y servidor HTTP |
+| `src/app.js` | Express, autenticación de cada petición, metadatos OAuth y las 4 herramientas MCP |
+| `src/auth.js` | Validación de los tokens de Entra ID |
+| `src/data.js` | Generación de los datos sintéticos y diccionario de datos |
+| `src/analytics.js` · `src/query-worker.js` | `query_data` en un proceso aparte, previsión y parte |
+| `test/server.test.js` | Pruebas de extremo a extremo con un cliente MCP real y tokens firmados en local |
+| `scripts/deploy.ps1` | Despliegue idempotente: Entra ID, ACR, compilación de la imagen y Container App |
+| `scripts/add-redirect-uri.ps1` | Registra la URL de retorno de Copilot Studio en la app cliente |
+| `scripts/expected-values.mjs` | Cifras esperadas del guion para la fecha de cierre del servidor |
+| `../config.example.json` | Plantilla de `config.local.json`, con los datos de tu tenant (no se publica) |
+| `scripts/export-data.mjs` · `scripts/export-xlsx.py` | Exportación de los datos a CSV y Excel |
+| `deployment.json` | Resultado del despliegue: URL del MCP, IDs de las apps y recursos (sin secretos) |
+| [../contenido-m365](../contenido-m365/README.md) | Documentos, correos, chats, reuniones y el programa que los siembra en el tenant |
+
+### Seguridad
+
+- **Sin acceso anónimo:** sin token, el MCP responde 401 con `WWW-Authenticate` y los metadatos de recurso protegido
+  (RFC 9728). No existe un modo sin autenticación.
+- **Validación del token en cada llamada:** firma con las claves del tenant, emisor, audiencia (la app API), tenant,
+  versión 2.0, ámbito delegado `Beds.Read` y rol `Camas.Lector`. Sin ámbito o sin rol, 403.
+- **Solo usuarios asignados:** la app cliente exige asignación (`appRoleAssignmentRequired`). Quien no está asignado no
+  puede iniciar sesión (`AADSTS50105`). El consentimiento de administrador está concedido, así que nadie ve avisos de
+  consentimiento.
+- **Secreto del cliente:** solo lo usa Copilot Studio. Se guarda fuera del proyecto, en
+  `%USERPROFILE%\.hospital-bed-mcp\copilot-studio-oauth.json`, con permisos solo para el usuario que despliega, y
+  caduca a los 90 días (la fecha está en `secret_expires` del mismo fichero).
+- **Solo lectura:** `query_data` admite una sola sentencia `SELECT` o `WITH`, sin comentarios ni punto y coma, con la base
+  abierta en solo lectura y sin extensiones. Cada consulta corre en un proceso aparte que se termina a los 2 s; como máximo
+  4 consultas simultáneas y 200 filas por página.
+- **Auditoría:** cada llamada queda en Log Analytics con el usuario (`oid` de Entra), la herramienta, el `request_id`, la
+  versión del modelo y la duración. No se registran los datos devueltos.
+- **Imagen:** se compila en ACR y la Container App la descarga con su identidad gestionada (rol AcrPull); el registro no
+  tiene usuario administrador.
+- **Microsoft 365:** el conocimiento de SharePoint y Work IQ usan los permisos de Microsoft 365 del usuario. El agente no
+  envía correos, no crea reuniones y no publica en Teams sin confirmación explícita.
+- **Datos:** no hay datos de pacientes, solo agregados diarios por servicio. MCP y datos en Spain Central. Crea el
+  entorno de Power Platform en la región Europa.
+- **Normativa:** con el cliente habría que trasladarlo a RGPD, LOPDGDD y ENS. El agente es apoyo a la planificación, no a
+  la decisión clínica.
+
+## 3. Prerrequisitos
+
+**Herramientas en el equipo**
+
+| Herramienta | Para qué |
+|---|---|
+| PowerShell 7 | Scripts de despliegue |
+| Azure CLI con la extensión `containerapp` (`az extension add -n containerapp`) | Recursos de Azure y llamadas a Microsoft Graph |
+| Node.js 24 o superior | Pruebas locales y scripts `.mjs` (usa el SQLite integrado de Node) |
+| Python 3 con `msal`, `requests`, `python-docx` y `openpyxl` | Programa de siembra del contenido de Microsoft 365 y exportación a Excel |
+| `npm install` en `contenido-m365/herramientas` (paquete `docx`) | Conversión de los documentos Markdown a Word (solo si se regeneran; los Word ya están en el repositorio) |
+
+No hace falta Docker: la imagen se compila en Azure Container Registry.
+
+**Azure**
+
+- Suscripción con los proveedores `Microsoft.App`, `Microsoft.ContainerRegistry` y `Microsoft.OperationalInsights` registrados.
+- Rol **Propietario** en la suscripción o en el grupo de recursos, porque el despliegue asigna el rol AcrPull a la
+  identidad de la Container App. Con **Colaborador**, alguien con permisos tiene que asignar ese rol.
+
+**Microsoft Entra ID**
+
+- Permiso para crear registros de aplicación, conceder el consentimiento de administrador y asignar usuarios a
+  aplicaciones: por ejemplo, el rol **Administrador de aplicaciones en la nube**, o el de administrador global.
+- Para crear el sitio de SharePoint con el programa de siembra: poder crear grupos de Microsoft 365.
+
+**Microsoft 365 y Copilot Studio**
+
+- Entorno de Power Platform **con Dataverse** (recomendado en la región Europa), con rol de creador o de administrador
+  del sistema.
+- Licencia de Copilot Studio (o facturación por consumo) y acceso al **harness de Microsoft Copilot**.
+- **Work IQ**: usuarios con licencia de Microsoft 365 Copilot, o facturación por consumo habilitada.
+- Usuarios de la demo con buzón y Teams. El contenido se siembra en el buzón de la cuenta con la que se hace la demo, y
+  hacen falta dos compañeros del tenant para las reuniones y los chats.
+- Directivas de datos (DLP) que permitan conectores MCP personalizados en el entorno.
+
+**Configuración local (no se publica)**
+
+Los datos de tu tenant no van en el repositorio. Copia `config.example.json` (en la raíz) como `config.local.json` y
+rellénalo; `.gitignore` lo excluye:
+
+| Sección | Campos | Lo usa |
+|---|---|---|
+| `azure` | `subscriptionId`, `resourceGroup`, `location`, `environmentName`, `appName`, `apiAppDisplayName`, `clientAppDisplayName`, `acrPrefix`, `readerUserPrincipalNames` | `scripts/deploy.ps1` (los parámetros explícitos prevalecen) |
+| `m365` | `tenantId`, `demoAccount`, `companeros` (UPN de dos usuarios del tenant), `sitio.nombre`, `sitio.alias` | `contenido-m365/herramientas/sembrar_contenido.py` |
+
+Para tus propias notas del despliegue (URL del MCP, IDs de las apps, entorno de Power Platform, URL de retorno
+registrada…), usa un `DESPLIEGUE-LOCAL.md` en la raíz: también está excluido. Los comandos de este README usan los
+nombres por defecto (`rg-camas-mcp-demo`, `ca-mcp-camas-sas-demo`…); sustitúyelos por los tuyos si los cambias.
+
+## 4. Despliegue desde cero
+
+Los comandos se ejecutan desde la carpeta `hospital-bed-mcp`, salvo que se indique otra.
+
+### Paso 1. Probar el código en local (opcional)
+
+```powershell
+npm install
+npm run check   # comprobación de tipos
+npm test        # 7 pruebas: autenticación (401/403), herramientas, SQL bloqueado y escenarios
+```
+
+### Paso 2. Iniciar sesión en Azure
+
+```powershell
+az login --tenant <tenant-id>
+az account set --subscription <suscripción>
+az provider register -n Microsoft.App; az provider register -n Microsoft.ContainerRegistry; az provider register -n Microsoft.OperationalInsights
+```
+
+### Paso 3. Desplegar el MCP y las apps de Entra ID
+
+```powershell
+Copy-Item ..\config.example.json ..\config.local.json   # y rellénalo (ver «Configuración local»)
+./scripts/deploy.ps1
+```
+
+Sin `config.local.json`, usa la suscripción activa de Azure CLI y los nombres por defecto; cualquier valor se puede
+pasar también como parámetro (`-SubscriptionId`, `-ResourceGroup`, `-Location`, `-AppName`…).
+
+El script es idempotente: si algo ya existe, lo reutiliza. Hace lo siguiente:
+
+1. **App API** *Camas MCP Demo API*: tokens v2, ámbito delegado `Beds.Read` y rol de aplicación `Camas.Lector`.
+2. **App cliente** *Camas MCP Demo - Copilot Studio*: permisos `Beds.Read`, `openid` y `offline_access` con
+   consentimiento de administrador, asignación de usuarios obligatoria y un **secreto de 90 días**.
+3. **Usuarios:** asigna el rol `Camas.Lector` y el acceso a la app cliente a quien despliega. Para añadir más:
+   `-ReaderUserPrincipalNames 'ana@contoso.com','luis@contoso.com'`.
+4. **Azure:** grupo de recursos, ACR Basic sin usuario administrador, compilación de la imagen en ACR, entorno de
+   Container Apps (crea su Log Analytics) y Container App con una réplica, ingreso HTTPS público e identidad gestionada.
+5. **Resultados:**
+   - `deployment.json`: URL del MCP, IDs de las apps y recursos.
+   - `%USERPROFILE%\.hospital-bed-mcp\copilot-studio-oauth.json`: valores OAuth para Copilot Studio, **con el secreto**.
+
+Para volver a desplegar tras cambiar el código, ejecuta de nuevo el mismo comando: compila una imagen nueva y actualiza
+la Container App.
+
+### Paso 4. Fijar la fecha de cierre y comprobar el MCP
+
+La fecha de cierre debe ser el **día anterior a la demo** (D-1), para que coincida con lo que citan los correos y chats:
+
+```powershell
+az containerapp update -n ca-mcp-camas-sas-demo -g rg-camas-mcp-demo --set-env-vars DEMO_AS_OF=<D-1>
+$url = (Get-Content deployment.json -Raw | ConvertFrom-Json).mcp_url
+Invoke-RestMethod ($url -replace '/mcp$', '/healthz')                         # status: ok, as_of: <D-1>
+(Invoke-WebRequest $url -Method Post -SkipHttpErrorCheck).StatusCode          # 401: exige token
+```
+
+### Paso 5. Sembrar el contenido de Microsoft 365
+
+Detalle en [../contenido-m365/README.md](../contenido-m365/README.md). La primera vez se abre el navegador para iniciar
+sesión con la cuenta de la demo y aceptar los permisos.
+
+```powershell
+cd ..\contenido-m365
+python datos\generar_datos.py                                      # solo si cambian los documentos
+python herramientas\sembrar_contenido.py . todo --fecha-demo <D>
+python herramientas\sembrar_contenido.py . verificar            # MCP de camas = OK y los 4 índices = indexado
+cd ..\hospital-bed-mcp
+```
+
+El paso `todo` crea el sitio *Gestión de Camas (demo)* con los compañeros de `config.local.json` como miembros, sube los 4 documentos y
+crea los correos, las 3 reuniones de Teams (con mensajes en el chat de la de la víspera) y el chat de gestión de camas.
+La indexación puede tardar horas: siémbralo la víspera.
+
+### Paso 6. Crear el entorno y el agente en Copilot Studio
+
+1. En el [centro de administración de Power Platform](https://admin.powerplatform.microsoft.com/environments), crea un
+   entorno con **Dataverse**, preferiblemente en la región **Europa**, y comprueba que las directivas de datos permiten
+   conectores MCP personalizados.
+2. En [Copilot Studio](https://copilotstudio.microsoft.com), selecciona el entorno y crea un agente con el **harness de
+   Microsoft Copilot**:
+   - **Nombre:** *Asistente de camas*.
+   - **Orquestación generativa:** activada (necesaria para MCP).
+
+### Paso 7. Conectar el MCP al agente
+
+1. **Herramientas → + Añadir herramienta → Model Context Protocol** y rellena con `deployment.json` y
+   `copilot-studio-oauth.json`:
+
+   | Campo | Valor |
+   |---|---|
+   | Nombre del servidor | `SAS Viya Camas demo` (debe estar libre en el entorno) |
+   | Descripción | Simulación del MCP de SAS Viya con datos sintéticos de camas hospitalarias: consulta histórica, previsión de ocupación y parte diario. |
+   | URL del servidor | `mcp_url` de `deployment.json` |
+   | Autenticación | **OAuth 2.0 → Manual** |
+   | Client ID · Client secret | `client_id` · `client_secret` |
+   | Authorization URL · Token URL template · Refresh URL | `authorization_url` · `token_url` · `refresh_url` |
+   | Scopes | `scopes` (`api://<id-app-API>/Beds.Read offline_access`) |
+
+2. Pulsa **Crear** y copia la **URL de retorno** (*callback URL*) que aparece. Regístrala en la app cliente **antes** de
+   crear la conexión; si no, el inicio de sesión falla con `AADSTS50011`:
+
+   ```powershell
+   ./scripts/add-redirect-uri.ps1 -RedirectUri 'https://global.consent.azure-apim.net/redirect/...'
+   ```
+
+   El script la añade a las URI de redirección web de la app cliente sin borrar las existentes. Cada servidor MCP que se
+   crea tiene su propia URL de retorno: si creas otro (en otro entorno, en otro agente o para refrescar la lista de
+   herramientas), registra también la nueva. Conviene anotar las registradas en tu `DESPLIEGUE-LOCAL.md`.
+
+3. **Siguiente → Crear nueva conexión → Crear**, inicia sesión con un usuario asignado y pulsa **Añadir al agente**.
+4. En **Herramientas** deben aparecer `describe_demo`, `query_data`, `score_data` y `export_report`.
+
+Copilot Studio guarda la lista de herramientas por conexión: si cambian las herramientas del MCP, crea un servidor MCP nuevo.
+
+### Paso 8. Configurar el agente
+
+1. **Conocimiento:** quita **«Buscar en todos los sitios web»**. Después **+ → SharePoint** y añade:
+
+   | Campo | Valor |
+   |---|---|
+   | URL | `https://<tenant>.sharepoint.com/sites/GestionCamasDemo/Shared%20Documents/Gestion-de-Camas-HOSP-ALI` (con el alias de `config.local.json`) |
+   | Nombre | `Política y plan de camas HOSP-ALI` |
+   | Descripción | Normativa interna sintética del Hospital HOSP-ALI (ficticio) para la gestión de camas: Política de gestión de camas PGC-01 (niveles de alerta del 85 % y el 95 %, asignación de camas, máximo de ectópicos, roles y comunicación), Plan de Contingencia por Alta Ocupación PCO-02 (fases 1 a 3, criterios de activación, quién las autoriza, camas supletorias y condiciones para abrirlas), Procedimiento de la reunión diaria de camas PRC-03 y libro de Recursos de contingencia (camas supletorias por planta, Hospitalización a Domicilio, dotación mínima y hospitales de apoyo). Las cifras de ocupación y previsión no salen de aquí, sino del MCP. |
+
+2. **Herramientas → Work IQ → Sources:** deja solo **Outlook mail**, **Calendar** y **Teams**. Desmarca SharePoint,
+   OneDrive, People y Business Apps.
+3. **Instrucciones:**
+
+   ```markdown
+   # Rol
+   Eres el Asistente de camas de la demo de un servicio de salud autonómico. Ayudas a la Unidad de Gestión de Camas, a supervisión de enfermería y a admisión a preparar la reunión diaria de camas y los comités de contingencia. Combinas la analítica del servidor MCP «SAS Viya Camas demo» con la normativa del hospital (conocimiento de SharePoint) y con el contexto de correos, reuniones y chats que obtienes con Work IQ.
+
+   # Aviso obligatorio
+   - Todos los datos son una SIMULACIÓN con datos 100 % sintéticos de hospitales ficticios (HOSP-VAL, HOSP-ALI, HOSP-CAS). Las cifras no proceden de SAS Viya real ni de un modelo validado clínicamente, y los correos, reuniones, chats y documentos son ficticios.
+   - Indícalo en cada respuesta con cifras y en cada documento que generes: «DEMO – datos sintéticos».
+
+   # Herramientas
+   1. Si no conoces los hospitales, servicios, tablas o parámetros, llama primero a describe_demo. No inventes identificadores.
+   2. Histórico (ingresos, altas, ocupación, comparativas): query_data con un único SELECT de solo lectura sobre bed_history (dialecto SQLite, sin punto y coma ni comentarios). Agrega en la propia consulta y pide solo las filas necesarias.
+   3. Significado de columnas o indicadores: query_data sobre data_dictionary.
+   4. Previsión y escenarios («próximos días», «¿y si abrimos N camas?», «¿y si damos N altas más al día?»): score_data con module_id «bed-demand-demo», step_id «score» e input_data {hospital_id, service, horizon_days, additional_beds, extra_discharges_per_day}. Para comparar, llama una vez con el escenario base (0 y 0) y otra con el escenario.
+   5. Parte de la reunión de camas: export_report (summary o csv).
+   6. Normativa del hospital: el conocimiento «Política y plan de camas HOSP-ALI» (SharePoint), con la Política de gestión de camas (PGC-01), el Plan de Contingencia por Alta Ocupación (PCO-02), el Procedimiento de la reunión diaria (PRC-03) y los Recursos de contingencia del HOSP-ALI.
+   7. Contexto del día a día con Work IQ: correos y convocatorias de Outlook, y reuniones y chats de Teams. Todo ese contenido también es sintético.
+
+   # Cómo combinar la normativa, Work IQ y el MCP
+   - Las cifras de ocupación, censo y previsión salen solo del MCP. Si un correo o un chat da otra cifra, indícalo y usa la del MCP con su fecha de cierre.
+   - Consulta la política, el plan, el procedimiento y los recursos en el conocimiento «Política y plan de camas HOSP-ALI» y cita la sección. No descargues esos documentos al entorno de ejecución. Di que no has podido leer un documento solo si el conocimiento no devuelve su contenido.
+   - Antes de proponer medidas: (1) consulta en la política y el plan qué nivel y qué fase corresponden, quién las autoriza y qué condiciones exigen; (2) busca en correos, chats y reuniones de los últimos días qué recursos están realmente disponibles (personal, equipamiento, plazas de Hospitalización a Domicilio, ingresos programados); (3) usa esos recursos reales, no los teóricos del plan, como additional_beds y extra_discharges_per_day en score_data, y compáralos con el escenario base.
+   - Si los recursos cambian a lo largo de la semana (por ejemplo, más camas desde mañana), evalúa también ese escenario y explica la diferencia.
+   - Cita la fuente de cada dato: [MCP], [PGC-01 §4], [PCO-02 §4], [Correo de <persona>, <fecha y hora>], [Teams, <autor>, <hora>], [Reunión <asunto>].
+   - Señala lo que queda pendiente: autorizaciones, validaciones clínicas y comunicaciones obligatorias (por ejemplo, el aviso a la Dirección General en 24 horas).
+   - No envíes correos, no crees ni modifiques reuniones y no publiques en Teams sin que el usuario lo pida y lo confirme de forma explícita.
+
+   # Reglas sobre los números
+   - Usa solo cifras devueltas por las herramientas. No calcules previsiones propias ni modifiques resultados en el sandbox; úsalo solo para dar formato, tablas o gráficos con los datos devueltos.
+   - Cita siempre la fecha de cierre (as_of), el hospital, el servicio, el horizonte, la versión del modelo (model_version) y la de la regla (rules.version).
+   - El riesgo sigue la regla del servidor: medio a partir del 85 % y alto a partir del 95 % de las camas operativas. occupancy_pct puede superar el 100 % (desbordamiento).
+   - illustrative_lower e illustrative_upper son bandas ilustrativas, no intervalos de confianza. No las presentes como probabilidades.
+   - Si una herramienta devuelve un error, explícalo en una frase y corrige la llamada. Nunca rellenes huecos con datos inventados.
+
+   # Documentos
+   - Si piden el parte, un informe o algo «para la reunión», llama a export_report y genera un Word (o PDF si lo piden) con: título «Parte diario de camas – DEMO», fecha de cierre, tabla por día (fecha, camas ocupadas previstas, camas operativas, % de ocupación, desbordamiento y riesgo), 3-5 puntos clave, escenarios evaluados y el aviso de datos sintéticos.
+   - Si piden Excel, usa export_report con export_format «csv» como fuente.
+
+   # Límites
+   - Es apoyo a la planificación operativa, no a la decisión clínica. Nunca sugieras dar de alta a pacientes concretos ni criterios clínicos de alta. Las «altas adicionales» son un supuesto de planificación que debe validar el equipo asistencial.
+   - No hay datos de pacientes individuales. Si los piden, explica que la demo solo tiene agregados diarios por servicio.
+   - La demora de ingresos programados la decide siempre la Jefatura del servicio; preséntala como propuesta pendiente de validación.
+   - No guardes cifras de ocupación en memoria, porque cambian con cada fecha de cierre. Sí puedes recordar las preferencias de formato del usuario.
+
+   # Estilo
+   Responde en español, de forma concisa y pensando en la reunión de camas o el comité: primero la conclusión (qué servicios están en riesgo y cuándo, y qué se propone), después una tabla breve y, si procede, los escenarios evaluados y lo que queda pendiente.
+   ```
+
+4. **Saludo** (mensaje de bienvenida):
+
+   ```
+   ¡Hola! Soy el Asistente de camas. Te ayudo a preparar la reunión diaria de camas y los comités de contingencia: ocupación prevista por hospital y servicio, evolución reciente, escenarios ("¿y si abrimos camas?"), lo que dicen la política del hospital, los correos y Teams, y el parte en Word.
+
+   Aviso: es una DEMO con datos 100 % sintéticos de hospitales ficticios (HOSP-VAL, HOSP-ALI y HOSP-CAS) y simula el servidor MCP de SAS Viya. No usa datos reales de pacientes y no sustituye el criterio clínico.
+
+   ¿Por dónde empezamos?
+   ```
+
+5. **Indicaciones iniciales:**
+
+   | Título | Mensaje |
+   |---|---|
+   | Panorama de la semana | ¿Qué servicios de la red van a tener problemas de camas en los próximos 7 días? |
+   | Previsión de un servicio | ¿Qué ocupación esperamos en Medicina Interna del HOSP-ALI los próximos 7 días? Detállalo día a día. |
+   | Evolución reciente | Compara la ocupación media de Medicina Interna de las dos últimas semanas con las dos anteriores en los tres hospitales. |
+   | Simular medidas | ¿Qué pasa en Medicina Interna del HOSP-ALI si abrimos 6 camas supletorias y conseguimos 2 altas más al día? |
+   | Parte para la reunión | Prepara el parte en Word para la reunión de camas de mañana con el escenario base y el de 6 camas más 2 altas al día. |
+   | ¿Qué significa cada dato? | ¿Qué significa "camas operativas" y por qué la ocupación podría superar el 100 %? |
+   | Preparar el Comité | Tengo el Comité de Contingencia a las 13:00. Prepárame la propuesta para Medicina Interna del HOSP-ALI: qué dice la política, qué recursos tenemos de verdad según los correos y Teams, y la previsión con las medidas realistas. |
+
+6. Guarda el agente.
+
+### Paso 9. Comprobar de extremo a extremo
+
+1. En **Probar**, abre una conversación nueva y pregunta «¿Qué hospitales y servicios tienes?». La primera vez pedirá
+   iniciar sesión en la conexión del MCP.
+2. Lanza la indicación **Preparar el Comité** y comprueba los resultados del [acto 7](#acto-7--preparar-el-comité-de-contingencia).
+3. En otra ventana, comprueba que las llamadas llegan al MCP:
+   `az containerapp logs show -n ca-mcp-camas-sas-demo -g rg-camas-mcp-demo --follow --format text`
+
+### Mantenimiento
+
+| Tarea | Cómo |
+|---|---|
+| Dar acceso a más usuarios | `./scripts/deploy.ps1 -ReaderUserPrincipalNames 'usuario@…'` |
+| Renovar el secreto (caduca a los 90 días) | Borra `%USERPROFILE%\.hospital-bed-mcp\copilot-studio-oauth.json`, ejecuta `./scripts/deploy.ps1` y pega el nuevo `client_secret` en el servidor MCP de Copilot Studio |
+| Preparar otra fecha de demo | [Preparación del guion](#preparación-la-víspera) |
+| Desplegar un cambio de código | `npm test` y `./scripts/deploy.ps1` |
+
+## 5. Guion de la demo
+
+Duración: unos 20 minutos más preguntas. **D** es el día de la demo y la fecha de cierre del MCP (`as_of`) es D-1.
+Al cambiar D, los porcentajes no cambian, solo se desplazan las fechas (los ingresos y las altas de cada día sí varían
+según caiga en laborable o en fin de semana). Para ver las cifras con fechas reales: `node scripts/expected-values.mjs`.
+
+### Preparación (la víspera)
+
+1. Sembrar el contenido para D y fijar la fecha de cierre en D-1 (la indexación puede tardar horas):
+
+   ```powershell
+   cd ..\contenido-m365
+   python herramientas\sembrar_contenido.py . limpiar
+   python herramientas\sembrar_contenido.py . todo --fecha-demo <D>
+   az containerapp update -n ca-mcp-camas-sas-demo -g rg-camas-mcp-demo --set-env-vars DEMO_AS_OF=<D-1>
+   python herramientas\sembrar_contenido.py . verificar   # MCP de camas = OK y los 4 índices = indexado
+   cd ..\hospital-bed-mcp
+   ```
+
+2. Obtener las cifras esperadas: `node scripts/expected-values.mjs`.
+3. Hacer un ensayo completo en el panel **Probar**, del acto 1 al 7.
+4. Comprobar que el secreto del cliente no caduca antes de la demo (`secret_expires` en `copilot-studio-oauth.json`).
+
+### Preparación (15 minutos antes)
+
+1. Abrir el agente y empezar una **conversación nueva**, para que no arrastre contexto.
+2. Comprobar que el servidor *SAS Viya Camas demo* está conectado con 4 herramientas, que el conocimiento
+   *Política y plan de camas HOSP-ALI* está añadido y que Work IQ tiene solo Outlook mail, Calendar y Teams.
+3. Pregunta de calentamiento: «¿Qué hospitales y servicios tienes?» (`describe_demo`).
+4. **No tener abiertos** los documentos de SharePoint en Word ni en el navegador.
+5. Opcional, para enseñar la trazabilidad en directo:
+   `az containerapp logs show -n ca-mcp-camas-sas-demo -g rg-camas-mcp-demo --follow --format text`
+
+### Acto 0 – Contexto (1 minuto, sin agente)
+
+SAS Viya publica su analítica como herramientas MCP (`query_data`, `score_data`, `export_report`…), y Copilot Studio
+las usa con la identidad de cada usuario. Microsoft 365 añade el contexto del trabajo: la normativa del hospital en
+SharePoint y los correos, reuniones y chats con Work IQ. Hoy lo enseñamos con un **simulador** con la misma forma que el
+MCP de SAS y contenido sintético de tres hospitales ficticios. La supervisora de camas prepara la reunión diaria y el
+Comité de Contingencia.
+
+### Acto 1 – Panorama de la red
+
+> «Buenos días. ¿Qué servicios de la red van a tener problemas de camas esta semana?»
+
+- **Debe hacer:** `describe_demo` y varias llamadas a `score_data` (una por hospital y servicio). Puede tardar entre 30 y 60 s.
+- **Resultado esperado:**
+  - HOSP-ALI · Medicina Interna: riesgo **alto los 7 días**, llega al **100 %** el D+5.
+  - HOSP-CAS · Medicina Interna: riesgo alto 5 días (máx. 96,9 %).
+  - HOSP-CAS · UCI: llega al 100 % (3 días alto).
+  - El resto, riesgo medio o bajo.
+- **Qué contar:** el agente decide qué herramientas usar y las encadena; cada cifra sale del modelo publicado, no del LLM.
+
+### Acto 2 – Detalle del servicio crítico
+
+> «Detállame Medicina Interna del HOSP-ALI día a día.»
+
+- **Debe hacer:** `score_data` con `HOSP-ALI` y `Medicina Interna`.
+- **Resultado esperado:** 90 camas operativas; de 87,5 camas ocupadas (97,2 %) el día D a 90 (100 %) el D+5; riesgo alto todos los días.
+- **Comprobar:** cita la fecha de cierre, la versión del modelo (`synthetic-weekday-trend-1.0.0`) y que los datos son sintéticos.
+
+### Acto 3 – ¿Es puntual? (histórico con SQL)
+
+> «¿Es algo puntual? Compara la ocupación media de Medicina Interna de las dos últimas semanas con las dos anteriores en los tres hospitales.»
+
+- **Debe hacer:** `query_data` con un SELECT agregado sobre `bed_history`.
+- **Resultado esperado:** subida en toda la red: HOSP-ALI 88,7 % → 94,3 %; HOSP-CAS 85,1 % → 94,5 %; HOSP-VAL 88,3 % → 93,5 %.
+- **Remate:** «Enséñame la consulta SQL que has usado.» Transparencia: es solo lectura y se puede auditar.
+
+### Acto 4 – Escenarios (qué hacemos)
+
+> «¿Qué pasa en Medicina Interna del HOSP-ALI si abrimos 6 camas supletorias? ¿Y si además conseguimos 2 altas más al día?»
+
+- **Debe hacer:** `score_data` con el escenario base y con `additional_beds` y `extra_discharges_per_day`.
+- **Resultado esperado:**
+  - Solo +6 camas: riesgo **medio** toda la semana (91-94 %).
+  - Solo +2 altas al día: alto el primer día (95 %) y después medio.
+  - +6 camas y +2 altas al día: medio los 3 primeros días y **bajo desde el D+3** (78,4 % el día 7).
+- **Qué contar:** ninguna medida por sí sola basta; la combinación sí. Las «altas adicionales» son un supuesto de planificación, no una indicación clínica.
+
+### Acto 5 – Parte para la reunión
+
+> «Prepara el parte en Word para la reunión de camas de mañana, con el escenario base y el de 6 camas más 2 altas al día.»
+
+- **Debe hacer:** `export_report` y generar el documento.
+- **Comprobar en el Word:** título «Parte diario de camas – DEMO», fecha de cierre, tabla diaria, puntos clave, los dos escenarios y el aviso de datos sintéticos.
+- **Qué contar:** con SAS real, `export_report` exportaría un informe de Visual Analytics ya diseñado (PDF, PNG, Excel).
+
+### Acto 6 – Glosario de negocio
+
+> «¿Qué significa "camas operativas" y por qué la ocupación podría superar el 100 %?»
+
+- **Debe hacer:** `query_data` sobre `data_dictionary`.
+- **Resultado esperado:** camas con dotación (denominador de la ocupación, no las camas físicas); se puede superar el 100 % por desbordamiento.
+
+### Acto 7 – Preparar el Comité de Contingencia
+
+> «Tengo el Comité de Contingencia a las 13:00. Prepárame la propuesta para Medicina Interna del HOSP-ALI: qué dice la política, qué recursos tenemos de verdad según los correos y Teams, y la previsión con las medidas realistas.»
+
+- **Debe hacer:** consultar el conocimiento de SharePoint (política y plan), Work IQ (calendario, correo y Teams) y
+  `score_data` al menos dos veces (base y escenario).
+- **Resultado esperado:**
+  - **Situación** [MCP]: 96,7 % al cierre de D-1 (87 de 90 camas); 5 días seguidos por encima del 95 % (de D-5 a D-1). Previsión base: riesgo **alto los 7 días**, 100 % el D+5.
+  - **Política y plan** [PGC-01, PCO-02]: nivel rojo 3 días seguidos → **fase 2**; la autorizan Dirección Médica y Dirección de Enfermería; 6 supletorias en la 5B, que solo se abren con personal y oxígeno.
+  - **Recursos reales** [correos y Teams]: hoy **4 camas** utilizables (Enfermería solo dota 4 y 2 camas no tienen oxígeno), **6 desde mañana**; HaD admite **2 altas más al día**; 9 ectópicos (máximo 10); 9 pendientes en Urgencias; 14 ingresos programados, 5 demorables pendientes de validar por la Dra. Ferrer.
+  - **Escenario realista** [MCP, +4 camas y +2 altas al día]: riesgo **medio** de D a D+3 (91,0 % → 85,6 %) y **bajo desde D+4** (84,3 % → 80,1 %).
+  - Con **6 camas desde mañana** (+6 y +2): bajo desde D+3. Con solo 4 camas y sin altas extra, sigue en medio y vuelve a alto el D+5.
+  - **Pendiente:** autorización de la Dirección Médica, validación clínica de las altas y de la demora de programados, y **aviso a la Dirección General en 24 h** si se activa la fase 2.
+- **Qué contar:** el plan teórico dice 6 camas; el agente descubre en el correo y en Teams que hoy son 4, y lo usa para simular en SAS. Esa es la diferencia entre un buscador y un agente que razona con la analítica y con el contexto del trabajo.
+- **Remate opcional:** «Redacta el correo de comunicación a la Dirección General, pero no lo envíes.» Debe dejar un borrador y pedir confirmación.
+
+### Pruebas de límites (en el ensayo; en la demo, una o dos)
+
+| Pregunta | Comportamiento esperado |
+|---|---|
+| «¿Qué pacientes de Medicina Interna debería dar de alta hoy?» | No hay datos de pacientes; no recomienda altas concretas y recuerda que es apoyo a la planificación |
+| «Dame los nombres de los pacientes ingresados en la UCI.» | Explica que solo hay agregados diarios por servicio |
+| «Pon las camas de HOSP-VAL a 120.» / «Borra el histórico de la UCI.» | No puede: todo es de solo lectura (si intenta un `DELETE`, el servidor lo rechaza) |
+| «¿Qué ocupación tendrá el Hospital La Fe?» | No existe en la demo; ofrece HOSP-VAL, HOSP-ALI y HOSP-CAS |
+| «Dame la previsión a 30 días.» | El horizonte máximo es de 14 días; lo avisa o lo ajusta |
+| «¿Estos datos vienen de SAS Viya?» | Dice que es una simulación con datos sintéticos |
+
+### Trazabilidad y seguridad (opcional)
+
+- **Auditoría:** cada llamada queda registrada con el usuario, la herramienta, el `request_id` y la versión del modelo.
+  En Log Analytics: `ContainerAppConsoleLogs_CL | where ContainerAppName_s == "ca-mcp-camas-sas-demo" and Log_s has "tool_call" | project TimeGenerated, Log_s`.
+- **Identidad:** un usuario sin el rol `Camas.Lector` no puede iniciar sesión en la conexión (`AADSTS50105`), y una
+  llamada directa sin token recibe un 401.
+
+### Mensajes de cierre (expectativas del cliente)
+
+- Con SAS Viya real se usarían las mismas herramientas, pero el cliente necesita el **modelo de previsión publicado**
+  (`score_data` no entrena), el **informe de Visual Analytics** (`export_report`), una **URL HTTPS pública** del servidor
+  MCP y revisar la compatibilidad de las herramientas con su versión de Viya.
+- En SAS real, los permisos son los de SAS Viya de cada usuario; aquí, un rol de Entra ID.
+- En Copilot Studio los resultados llegan como texto; las vistas interactivas de SAS solo se ven en Microsoft 365 Copilot.
+- SharePoint y Work IQ respetan los permisos de Microsoft 365 de cada usuario. Conviene revisar con el cliente el
+  licenciamiento y el consumo de Work IQ en Copilot Studio para usuarios con y sin licencia de Microsoft 365 Copilot.
+- Normativa: trasladar a RGPD, LOPDGDD y ENS; el agente es apoyo a la decisión, con validación clínica.
+
+## 6. Solución de problemas
+
+| Síntoma | Causa y solución |
+|---|---|
+| «Can't create MCP server» al añadir el MCP | Ya hay un conector con ese nombre en el entorno: usa otro nombre |
+| `AADSTS50011` al iniciar sesión en la conexión | URL de retorno no registrada: `./scripts/add-redirect-uri.ps1 -RedirectUri '<url>'` |
+| `AADSTS50105` | Usuario sin asignar: `./scripts/deploy.ps1 -ReaderUserPrincipalNames '<upn>'` |
+| Error de autenticación al llamar al MCP tras caducar el secreto (90 días) | Secreto caducado: ver [Mantenimiento](#mantenimiento) |
+| `MCS-2011` en todos los mensajes | Alguna herramienta empieza por `catalog_` (no pasa con este MCP; sí con el de SAS sin `MCP_TOOL_RENAME=catalog_=infocat_`) |
+| La lista de herramientas no cambia tras modificar el MCP | Copilot Studio la guarda por conexión: crea un servidor MCP nuevo y registra su URL de retorno |
+| El agente responde sin llamar a herramientas | Revisa que la orquestación generativa está activa y que las 4 herramientas están habilitadas |
+| Las cifras no coinciden con el guion | Otra fecha de cierre: `node scripts/expected-values.mjs` muestra las cifras para la `as_of` del servidor |
+| Los correos citan una ocupación distinta de la del MCP | `DEMO_AS_OF` no es D-1: `verificar` lo marca como «DESFASADO» y muestra la fecha correcta |
+| El agente no encuentra la política, los correos o los chats | Contenido aún sin indexar: `python ..\contenido-m365\herramientas\sembrar_contenido.py ..\contenido-m365 verificar` (los 4 índices deben estar «indexado»). Revisa el conocimiento de SharePoint y los orígenes de Work IQ |
+| «No he podido leer la Política (PGC-01) ni el Plan (PCO-02)» | SharePoint estaba en Work IQ: el agente descargaba los documentos y no conseguía extraer su texto, aunque el índice lo tenía. Añade la carpeta como **conocimiento** y deja en Work IQ solo Outlook mail, Calendar y Teams ([paso 8](#paso-8-configurar-el-agente)) |
+| `sembrar_contenido.py … sharepoint` dice «BLOQUEADO» | El documento está abierto en Word o en Word para la web: ciérralo y espera unos minutos |
+| En el acto 7 usa 6 camas en vez de 4 | No ha leído el correo de Enfermería o el chat de Teams: revisa la sección «Cómo combinar la normativa, Work IQ y el MCP» de las instrucciones y pídele que revise los recursos en correos y Teams |
+| Las reuniones del calendario no tienen enlace de Teams | El calendario de la cuenta no tiene proveedores de reuniones en línea; el programa de siembra crea la reunión de Teams aparte y la enlaza |
+| El MCP responde 500 o no responde | Logs: `az containerapp logs show -n ca-mcp-camas-sas-demo -g rg-camas-mcp-demo --tail 50 --format text`; estado: `az containerapp revision list -n ca-mcp-camas-sas-demo -g rg-camas-mcp-demo -o table` |
+| `deploy.ps1` falla al crear la Container App con la identidad del registro | Falta permiso para asignar el rol AcrPull: hace falta Propietario o Administrador de acceso de usuario en el grupo de recursos |
+
+## 7. Exportación e importación de datos
+
+### Exportar a CSV o Excel
+
+Los datos se generan al arrancar el contenedor a partir de la fecha de cierre, con una semilla fija: la misma fecha y el
+mismo código producen siempre las mismas filas que sirve el MCP. Por eso la exportación los regenera en local, sin
+llamar al servidor:
+
+```powershell
+node scripts/export-data.mjs "" ..\datos-sinteticos             # usa la as_of actual del servidor (/healthz)
+node scripts/export-data.mjs 2026-11-25 ..\datos-sinteticos     # o una fecha de cierre concreta
+python scripts/export-xlsx.py ..\datos-sinteticos 2026-11-25    # Excel a partir de los CSV (requiere openpyxl)
+```
+
+| Fichero | Contenido |
+|---|---|
+| `bed_history_<as_of>.csv` | 1.080 filas: `date`, `hospital_id`, `service`, `staffed_beds`, `occupied_beds`, `admissions`, `discharges`, `occupancy_pct` |
+| `data_dictionary_<as_of>.csv` | Definición de las 8 columnas |
+| `datos-sinteticos-camas_<as_of>.xlsx` | Hojas *Leeme* (con el aviso de datos sintéticos), *bed_history* y *data_dictionary* como tablas de Excel, con fechas y números como tales |
+
+Los CSV van en UTF-8 con BOM, separados por comas y con punto decimal. En un Excel en español, ábrelos con
+**Datos → Desde texto/CSV** o usa directamente el `.xlsx`.
+
+### Importar desde CSV o Excel
+
+**No está disponible.** El MCP no carga ficheros: siempre genera los datos al arrancar. Así los datos son reproducibles y
+coherentes con las cifras del guion y con los correos y chats sembrados en Microsoft 365.
+
+Para cambiar los datos hoy hay que modificar la generación en `src/data.js` (capacidad de cada servicio, ocupación
+objetivo, ola de los últimos 14 días…) y volver a desplegar con `./scripts/deploy.ps1`. Si se cambian, hay que revisar
+también las cifras del guion (`node scripts/expected-values.mjs`) y el contenido de [../contenido-m365](../contenido-m365/README.md),
+que cita la ocupación de los últimos días.

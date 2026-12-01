@@ -1,0 +1,1 @@
+{"name":"contenido-m365-herramientas","private":true,"description":"Conversión de los documentos Markdown a Word","dependencies":{"docx":"^9.7.1"}}

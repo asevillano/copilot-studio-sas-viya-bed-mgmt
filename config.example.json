@@ -1,0 +1,23 @@
+{
+  "_comentario": "Copia este fichero como config.local.json (no se publica) y rellena los datos de tu tenant.",
+  "azure": {
+    "subscriptionId": "<id-de-la-suscripción>",
+    "resourceGroup": "rg-camas-mcp-demo",
+    "location": "spaincentral",
+    "environmentName": "cae-camas-mcp-demo",
+    "appName": "ca-mcp-camas-sas-demo",
+    "apiAppDisplayName": "Camas MCP Demo API",
+    "clientAppDisplayName": "Camas MCP Demo - Copilot Studio",
+    "acrPrefix": "acrcamas",
+    "readerUserPrincipalNames": []
+  },
+  "m365": {
+    "tenantId": "<id-del-tenant>",
+    "demoAccount": "<cuenta-de-la-demo@contoso.onmicrosoft.com>",
+    "companeros": ["<compañero1@contoso.onmicrosoft.com>", "<compañero2@contoso.onmicrosoft.com>"],
+    "sitio": {
+      "nombre": "Gestión de Camas (demo)",
+      "alias": "GestionCamasDemo"
+    }
+  }
+}

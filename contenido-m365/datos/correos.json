@@ -1,0 +1,58 @@
+[
+  {
+    "folder": "inbox",
+    "from": "Dirección General de Asistencia Sanitaria (ficticia) <dgas.planinvierno@salud-autonomica.example>",
+    "to": "Laura Martí (Supervisora de la Unidad de Gestión de Camas) <laura.marti@hosp-ali.example>",
+    "date": "D-6 10:00",
+    "subject": "Plan de Invierno 2026-2027: seguimiento de ocupación y activación de contingencias",
+    "body": "Buenos días:\n\nCon el inicio del Plan de Invierno 2026-2027, recordamos a las Unidades de Gestión de Camas:\n\n1. Deben comunicar a diario la ocupación de cierre por servicio.\n2. La activación de la fase 2 o la fase 3 de los planes de contingencia se comunicará a esta Dirección General en un plazo máximo de 24 horas, con el formulario del Plan de Invierno.\n3. Se recomienda presentar en los comités de contingencia la previsión de ocupación a 7 días del modelo corporativo.\n\nUn saludo,\nDirección General de Asistencia Sanitaria\n\n[DOCUMENTO SINTÉTICO – organismo y personas ficticios]"
+  },
+  {
+    "folder": "inbox",
+    "from": "Dra. Marta Ferrer (Jefa de Servicio de Medicina Interna) <marta.ferrer@hosp-ali.example>",
+    "to": "Laura Martí (Supervisora de la Unidad de Gestión de Camas) <laura.marti@hosp-ali.example>",
+    "date": "D-2 18:05",
+    "subject": "Medicina Interna al 99 %: solicito activar el plan de contingencia",
+    "body": "Laura:\n\nHoy cerramos con 89 de 90 camas ocupadas (98,9 %) y llevamos varios días por encima del 95 %. Tenemos 9 pacientes ectópicos repartidos entre Cirugía General y Traumatología, muy cerca del máximo de 10 que fija la política.\n\nSolicito formalmente que se active el plan de contingencia y que se valore abrir las camas supletorias de la planta 5B. Por nuestra parte reforzamos el pase de planta para adelantar altas antes de las 12:00.\n\nUn saludo,\nMarta Ferrer\nJefa de Servicio de Medicina Interna\n\n[DOCUMENTO SINTÉTICO – personas y cifras ficticias]"
+  },
+  {
+    "folder": "sentitems",
+    "from": "Laura Martí (Supervisora de la Unidad de Gestión de Camas) <laura.marti@hosp-ali.example>",
+    "to": "Jordi Pastor (Jefe de Admisión) <jordi.pastor@hosp-ali.example>",
+    "date": "D-1 10:15",
+    "subject": "Ingresos programados de Medicina Interna de esta semana",
+    "body": "Jordi:\n\nComo acordamos en la reunión de camas, ¿me pasas los ingresos programados de Medicina Interna de los próximos 7 días e indicas cuáles podrían demorarse? La decisión final es de la Dra. Ferrer, pero lo necesito para el Comité de Contingencia.\n\nGracias,\nLaura"
+  },
+  {
+    "folder": "inbox",
+    "from": "Dr. Andrés Soler (Coordinador de Urgencias) <andres.soler@hosp-ali.example>",
+    "to": "Laura Martí (Supervisora de la Unidad de Gestión de Camas) <laura.marti@hosp-ali.example>",
+    "date": "D-1 19:40",
+    "subject": "Urgencias: 11 pacientes pendientes de ingreso en Medicina Interna",
+    "body": "Laura:\n\nA esta hora tenemos 11 pacientes pendientes de ingreso en Medicina Interna; 4 de ellos llevan más de 12 horas en Urgencias. Si esta noche no se liberan camas, mañana podríamos superar también el umbral de pendientes de la fase 2 del plan de contingencia.\n\nAndrés Soler\nCoordinador de Urgencias\n\n[DOCUMENTO SINTÉTICO – personas y cifras ficticias]"
+  },
+  {
+    "folder": "inbox",
+    "from": "Pilar Navarro (Directora de Enfermería) <pilar.navarro@hosp-ali.example>",
+    "to": "Laura Martí (Supervisora de la Unidad de Gestión de Camas) <laura.marti@hosp-ali.example>",
+    "date": "D-1 20:15",
+    "subject": "RE: Medicina Interna al 99 %: solicito activar el plan de contingencia",
+    "body": "Laura, Marta:\n\nPor parte de Enfermería doy el visto bueno a abrir las camas supletorias de la 5B, pero con una limitación de personal: hasta pasado mañana solo puedo dotar 4 camas (1 enfermera y 1 TCAE extra por turno, en proporción). Las 6 camas se podrán dotar desde mañana, cuando se incorporan los refuerzos del Plan de Invierno.\n\nFalta la autorización de la Dirección Médica; lo cerramos en el Comité de Contingencia de mañana a las 13:00.\n\nPilar Navarro\nDirectora de Enfermería\n\n[DOCUMENTO SINTÉTICO – personas y cifras ficticias]"
+  },
+  {
+    "folder": "inbox",
+    "from": "Dra. Elena Climent (Jefa de Hospitalización a Domicilio) <elena.climent@hosp-ali.example>",
+    "to": "Laura Martí (Supervisora de la Unidad de Gestión de Camas) <laura.marti@hosp-ali.example>",
+    "date": "D 07:20",
+    "subject": "Disponibilidad de Hospitalización a Domicilio para esta semana",
+    "body": "Buenos días, Laura:\n\nHoy tenemos 3 plazas libres en HaD. Esta semana podemos asumir hasta 2 altas adicionales al día procedentes de Medicina Interna, siempre que cumplan los criterios de inclusión y lo decida el médico responsable.\n\nElena Climent\nJefa de Hospitalización a Domicilio\n\n[DOCUMENTO SINTÉTICO – personas y cifras ficticias]"
+  },
+  {
+    "folder": "inbox",
+    "from": "Jordi Pastor (Jefe de Admisión) <jordi.pastor@hosp-ali.example>",
+    "to": "Laura Martí (Supervisora de la Unidad de Gestión de Camas) <laura.marti@hosp-ali.example>",
+    "date": "D 07:45",
+    "subject": "RE: Ingresos programados de Medicina Interna de esta semana",
+    "body": "Laura:\n\nEn los próximos 7 días hay 14 ingresos programados en Medicina Interna. Con un criterio preliminar de Admisión, 5 son no urgentes y podrían demorarse una semana sin perjuicio aparente; queda pendiente que lo valide la Dra. Ferrer, como dice la política.\n\nTe dejo el detalle en la carpeta de Admisión.\n\nJordi Pastor\nJefe de Admisión\n\n[DOCUMENTO SINTÉTICO – personas y cifras ficticias]"
+  }
+]

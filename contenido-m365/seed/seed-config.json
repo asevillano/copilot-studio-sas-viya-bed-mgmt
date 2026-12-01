@@ -1,0 +1,56 @@
+{
+  "sitio": {
+    "nombre": "Gestión de Camas (demo)",
+    "alias": "GestionCamasDemo",
+    "descripcion": "Demo sintética de gestión de camas hospitalarias (HOSP-ALI ficticio). Copilot Studio + MCP de SAS Viya simulado."
+  },
+  "companeros": [],
+  "carpeta": "Gestion-de-Camas-HOSP-ALI",
+  "sharepoint_local": "datos/salida/SharePoint/Gestion-de-Camas-HOSP-ALI",
+  "correos": "datos/correos.json",
+  "chats": [
+    {
+      "topic": "Gestión de camas – HOSP-ALI",
+      "mensajes": "datos/teams/chat-gestion-camas.md"
+    }
+  ],
+  "reuniones": [
+    {
+      "subject": "Reunión diaria de camas – HOSP-ALI",
+      "start": "D-1 08:30",
+      "end": "D-1 09:00",
+      "body": "<p><b>[DEMO – contenido sintético]</b></p><p>Orden del día (PRC-03): situación y nivel de alerta, previsión a 7 días y escenarios, decisiones y acuerdos.</p>",
+      "chat": "datos/teams/chat-reunion-camas.md"
+    },
+    {
+      "subject": "Reunión diaria de camas – HOSP-ALI",
+      "start": "D 08:30",
+      "end": "D 09:00",
+      "body": "<p><b>[DEMO – contenido sintético]</b></p><p>Orden del día (PRC-03): situación y nivel de alerta, previsión a 7 días y escenarios, decisiones y acuerdos.</p><p>Hoy: seguimiento de Medicina Interna (nivel rojo) y preparación del Comité de Contingencia de las 13:00.</p>"
+    },
+    {
+      "subject": "Comité de Contingencia de camas – activación de la fase 2 (Medicina Interna)",
+      "start": "D 13:00",
+      "end": "D 14:00",
+      "body": "<p><b>[DEMO – contenido sintético]</b></p><p>Asistentes: Dirección Médica, Dirección de Enfermería, Unidad de Gestión de Camas, Jefatura de Medicina Interna, Coordinación de Urgencias y Admisión.</p><p>Objetivo: decidir la activación de la fase 2 del PCO-02 en Medicina Interna: apertura de camas supletorias de la planta 5B, refuerzo de altas y demora de ingresos programados.</p><p>La UGC presentará la ocupación de los últimos días, la previsión a 7 días con el escenario base y con las medidas propuestas, y los recursos realmente disponibles.</p>"
+    }
+  ],
+  "busquedas": [
+    [
+      "driveItem",
+      "Plan de Contingencia por Alta Ocupación"
+    ],
+    [
+      "message",
+      "pendientes de ingreso"
+    ],
+    [
+      "chatMessage",
+      "camas supletorias"
+    ],
+    [
+      "event",
+      "Comité de Contingencia de camas"
+    ]
+  ]
+}

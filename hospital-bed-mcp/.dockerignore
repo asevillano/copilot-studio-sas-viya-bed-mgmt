@@ -1,0 +1,9 @@
+node_modules
+test
+scripts
+docs
+deployment.json
+*.credential.xml
+*.db
+.git
+.env
