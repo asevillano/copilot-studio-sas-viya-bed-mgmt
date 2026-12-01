@@ -33,6 +33,19 @@ personal y oxígeno). El agente lo descubre, simula ese escenario en «SAS» y p
 
 ### Qué cambia con el SAS Viya MCP Server real (expectativa del cliente)
 
+**Referencia:** [sassoftware/sas-mcp-server](https://github.com/sassoftware/sas-mcp-server)
+(`https://github.com/sassoftware/sas-mcp-server`), el servidor MCP oficial de SAS para SAS Viya. Esta demo imita la
+forma de sus herramientas según la rama `main` consultada en noviembre de 2026. Ficheros consultados:
+
+| Fichero del repositorio de SAS | Para qué se usó |
+|---|---|
+| [README.md](https://github.com/sassoftware/sas-mcp-server/blob/main/README.md) | Herramientas, bloques, modo de solo lectura y despliegue |
+| [examples/copilot-studio/README.md](https://github.com/sassoftware/sas-mcp-server/blob/main/examples/copilot-studio/README.md) | Integración con Copilot Studio: OAuth con *Dynamic discovery*, caché de herramientas por conexión y el problema del prefijo `catalog_` (MCS-2011) |
+| [examples/microsoft-copilot.md](https://github.com/sassoftware/sas-mcp-server/blob/main/examples/microsoft-copilot.md) | Comparativa entre Copilot Studio y Microsoft 365 Copilot |
+| [src/sas_mcp_server/tools/compute.py](https://github.com/sassoftware/sas-mcp-server/blob/main/src/sas_mcp_server/tools/compute.py) | Contrato de `query_data` (FedSQL sobre CAS o compute) |
+| [src/sas_mcp_server/tools/model_scoring.py](https://github.com/sassoftware/sas-mcp-server/blob/main/src/sas_mcp_server/tools/model_scoring.py) | Contrato de `score_data` (`module_id`, `step_id`, `input_data` sobre un módulo MAS publicado) |
+| [src/sas_mcp_server/tools/reports.py](https://github.com/sassoftware/sas-mcp-server/blob/main/src/sas_mcp_server/tools/reports.py) | Contrato de `export_report` (formatos de exportación de Visual Analytics) |
+
 | Aspecto | SAS Viya MCP Server | Esta demo |
 |---|---|---|
 | `score_data` | Puntúa un módulo de SAS Micro Analytic Service **ya publicado**; no entrena. El cliente necesita construir y publicar el modelo de previsión (por ejemplo, con AutoML o Model Studio) | Función de previsión en el código (`bed-demand-demo`) |

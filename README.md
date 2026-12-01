@@ -4,8 +4,8 @@ Demo de un agente de **Microsoft Copilot Studio** que ayuda a la Unidad de Gesti
 reunión diaria de camas y el Comité de Contingencia. Combina:
 
 - **Analítica de SAS Viya por MCP**, con un servidor MCP propio en **Azure Container Apps** que imita las herramientas
-  del [SAS Viya MCP Server](https://github.com/sassoftware/sas-mcp-server) (`query_data`, `score_data`, `export_report`)
-  con datos sintéticos, protegido con **Microsoft Entra ID**.
+  del SAS Viya MCP Server (`query_data`, `score_data`, `export_report`) con datos sintéticos, protegido con
+  **Microsoft Entra ID**. Referencia: [github.com/sassoftware/sas-mcp-server](https://github.com/sassoftware/sas-mcp-server).
 - **Normativa del hospital** en **SharePoint**, añadida al agente como conocimiento.
 - **Correos, reuniones y chats** de Outlook y Teams con **Work IQ**.
 
