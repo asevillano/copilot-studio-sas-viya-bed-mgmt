@@ -13,7 +13,7 @@
     "to": "Laura Martí (Supervisora de la Unidad de Gestión de Camas) <laura.marti@hosp-ali.example>",
     "date": "D-2 18:05",
     "subject": "Medicina Interna al 99 %: solicito activar el plan de contingencia",
-    "body": "Laura:\n\nHoy cerramos con 89 de 90 camas ocupadas (98,9 %) y llevamos varios días por encima del 95 %. Tenemos 9 pacientes ectópicos repartidos entre Cirugía General y Traumatología, muy cerca del máximo de 10 que fija la política.\n\nSolicito formalmente que se active el plan de contingencia y que se valore abrir las camas supletorias de la planta 5B. Por nuestra parte reforzamos el pase de planta para adelantar altas antes de las 12:00.\n\nUn saludo,\nMarta Ferrer\nJefa de Servicio de Medicina Interna\n\n[DOCUMENTO SINTÉTICO – personas y cifras ficticias]"
+    "body": "Laura:\n\nHoy, {D-2}, cerraremos con 89 de 90 camas ocupadas (98,9 %) y llevamos varios días por encima del 95 %. Tenemos 9 pacientes ectópicos repartidos entre Cirugía General y Traumatología, muy cerca del máximo de 10 que fija la política.\n\nSolicito formalmente que se active el plan de contingencia y que se valore abrir las camas supletorias de la planta 5B. Por nuestra parte reforzamos el pase de planta para adelantar altas antes de las 12:00.\n\nUn saludo,\nMarta Ferrer\nJefa de Servicio de Medicina Interna\n\n[DOCUMENTO SINTÉTICO – personas y cifras ficticias]"
   },
   {
     "folder": "sentitems",

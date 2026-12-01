@@ -1,7 +1,7 @@
 # Chat de la reunión de Teams (sintético) – "Reunión diaria de camas – HOSP-ALI" del día anterior a la demo
 
 **Laura Martí (Unidad de Gestión de Camas) – D-1 08:31**
-Arrancamos. Medicina Interna cerró ayer con 89 de 90 camas (98,9 %): llevamos cuatro días seguidos en nivel rojo.
+Arrancamos. Medicina Interna cerró ayer, {D-2}, con 89 de 90 camas (98,9 %): llevamos cuatro días seguidos en nivel rojo.
 
 **Dra. Marta Ferrer (Medicina Interna) – D-1 08:36**
 Reitero lo que pedí ayer por correo: necesitamos activar la fase 2 y abrir las supletorias de la 5B.

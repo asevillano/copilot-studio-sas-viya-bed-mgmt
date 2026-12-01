@@ -494,7 +494,7 @@ conexión con la cuenta de la demo. En cada uno, abre la lista de herramientas y
 **+ Añadir conocimiento → SharePoint** con la misma URL, nombre y descripción del [paso 8](#paso-8-configurar-el-agente).
 Desactiva la **búsqueda web** y el uso del **conocimiento general** del modelo.
 
-**5. Instrucciones** (5.176 caracteres; el límite del campo es de 8.000)
+**5. Instrucciones** (5.501 caracteres; el límite del campo es de 8.000)
 
 ```markdown
 # Rol
@@ -515,6 +515,7 @@ Eres el Asistente de camas de la demo de un servicio de salud autonómico. Ayuda
 
 # Cómo combinar la normativa, Microsoft 365 y el MCP
 - Las cifras de ocupación, censo y previsión salen solo del MCP. Si un correo o un chat da otra cifra, indícalo y usa la del MCP con su fecha de cierre.
+- Cada cifra de un correo o un chat se refiere a la fecha que menciona, no a la fecha del mensaje: «cierre de ayer» en un mensaje del 01/12 es el cierre del 30/11. Compárala con el MCP para esa misma fecha (query_data sobre bed_history) y señala una discrepancia solo si no coinciden.
 - Consulta la política, el plan, el procedimiento y los recursos en el conocimiento «Política y plan de camas HOSP-ALI» y cita la sección.
 - Antes de proponer medidas: (1) consulta en la política y el plan qué nivel y qué fase corresponden, quién las autoriza y qué condiciones exigen; (2) busca en correos, chats y reuniones de los últimos días qué recursos están realmente disponibles (personal, equipamiento, plazas de Hospitalización a Domicilio, ingresos programados); (3) usa esos recursos reales, no los teóricos del plan, como additional_beds y extra_discharges_per_day en score_data, y compáralos con el escenario base.
 - Si los recursos cambian a lo largo de la semana (por ejemplo, más camas desde mañana), evalúa también ese escenario y explica la diferencia.
@@ -727,6 +728,7 @@ Comité de Contingencia.
 | El MCP responde 500 o no responde | Logs: `az containerapp logs show -n ca-mcp-camas-sas-demo -g rg-camas-mcp-demo --tail 50 --format text`; estado: `az containerapp revision list -n ca-mcp-camas-sas-demo -g rg-camas-mcp-demo -o table` |
 | `deploy.ps1` falla al crear la Container App con la identidad del registro | Falta permiso para asignar el rol AcrPull: hace falta Propietario o Administrador de acceso de usuario en el grupo de recursos |
 | Harness estándar: no aparecen Outlook Mail, Calendar o Teams en el catálogo de MCP | Los servidores de Microsoft 365 (Agent 365) requieren licencia de Microsoft 365 Copilot y pueden tener otro nombre en el catálogo; busca «Outlook», «Calendar» o «Teams» |
+| Harness estándar: el agente dice que Teams o un correo da otra ocupación que el MCP | Compara la cifra del mensaje con la fecha del mensaje: «cierre de ayer» en un mensaje del 01/12 es el cierre del 30/11. Revisa que las instrucciones incluyen la regla «Cada cifra de un correo o un chat se refiere a la fecha que menciona…» y que el contenido está sembrado con la versión que pone la fecha explícita |
 | Harness estándar: el agente envía un correo o crea una reunión | Quedaron activas herramientas de escritura de los servidores de Microsoft 365: desactívalas en la lista de herramientas de cada uno |
 
 ## 7. Exportación e importación de datos

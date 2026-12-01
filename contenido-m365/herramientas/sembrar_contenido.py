@@ -146,14 +146,21 @@ class Caso:
         dia = self.fecha_demo + timedelta(days=int(m.group(1) or 0))
         return datetime(dia.year, dia.month, dia.day, int(m.group(2)), int(m.group(3)), tzinfo=MADRID)
 
+    def expandir(self, texto: str) -> str:
+        """Sustituye {D}, {D-2}, {D+1}… por la fecha correspondiente (dd/mm), para que las cifras citadas en correos y
+        chats lleven su fecha explícita y no se confundan con la fecha del mensaje."""
+        return re.sub(r"\{D([+-]\d+)?\}",
+                      lambda m: f"{self.fecha_demo + timedelta(days=int(m.group(1) or 0)):%d/%m}", texto)
+
     def correos(self):
         lista = json.loads((self.raiz / self.cfg["correos"]).read_text(encoding="utf-8"))
-        return [{**c, "date": self.fecha(c["date"]).isoformat()} for c in lista]
+        return [{**c, "date": self.fecha(c["date"]).isoformat(), "subject": self.expandir(c["subject"]),
+                 "body": self.expandir(c["body"])} for c in lista]
 
     def mensajes(self, fichero):
         texto = (self.raiz / fichero).read_text(encoding="utf-8")
         bloques = re.findall(r"\*\*(.+?) – (D[+-]?\d*\s+\d{1,2}:\d{2})\*\*\n(.+?)(?=\n\n\*\*|\Z)", texto, re.S)
-        return [(autor, self.fecha(f).strftime("%d/%m/%Y %H:%M"), cuerpo.strip()) for autor, f, cuerpo in bloques]
+        return [(autor, self.fecha(f).strftime("%d/%m/%Y %H:%M"), self.expandir(cuerpo.strip())) for autor, f, cuerpo in bloques]
 
     def companeros(self, a):
         return a.companeros or self.cfg.get("companeros", [])
@@ -335,7 +342,7 @@ def _reunion_teams(g, a, caso, r, clave, ev):
         "participants": {"attendees": [{"upn": u, "role": "attendee"} for u in caso.companeros(a)]},
     })
     enlace = om["joinWebUrl"]
-    cuerpo = (r.get("body", "") + "<p>________________________________________</p>"
+    cuerpo = (caso.expandir(r.get("body", "")) + "<p>________________________________________</p>"
               f'<p><b>Reunión de Microsoft Teams</b><br><a href="{enlace}">Unirse a la reunión ahora</a></p>')
     g.call("PATCH", f"/me/events/{ev['id']}", json={
         "body": {"contentType": "HTML", "content": cuerpo},
@@ -358,7 +365,7 @@ def cmd_reuniones(g, a, caso):
         else:
             inicio, fin = caso.fecha(r["start"]), caso.fecha(r["end"])
             ev = g.post("/me/events", {
-                "subject": r["subject"], "body": {"contentType": "HTML", "content": r.get("body", "")},
+                "subject": r["subject"], "body": {"contentType": "HTML", "content": caso.expandir(r.get("body", ""))},
                 "start": {"dateTime": inicio.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": TZ},
                 "end": {"dateTime": fin.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": TZ},
                 "attendees": asistentes, "allowNewTimeProposals": False,

@@ -56,7 +56,9 @@ del repositorio. No se publica: copia `config.example.json` y rellénalo. El est
 ### Qué hace el programa de siembra
 
 - Paso **`sitio`**: crea un grupo privado de Microsoft 365 (y su sitio) con los compañeros como miembros.
-- **Fechas relativas** al día de la demo (`--fecha-demo`): `D`, `D-1`, `D+1`…
+- **Fechas relativas** al día de la demo (`--fecha-demo`): `D`, `D-1`, `D+1`… En el texto de correos, chats y reuniones,
+  `{D-2}`, `{D-1}`… se sustituyen por la fecha (dd/mm), para que cada cifra lleve su fecha explícita («cierre de anoche
+  (30/11)») y el agente no la confunda con la fecha del mensaje.
 - **Varios compañeros** (`m365.companeros` en `config.local.json` o `--companeros`) en reuniones, chats y sitio.
 - **Varios chats** y **mensajes en el chat de una reunión de Teams**.
 - **Reuniones de Teams aunque Exchange no las genere:** si el calendario no tiene proveedores de reuniones en línea
