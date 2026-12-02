@@ -7,6 +7,7 @@
 5. [Guion de la demo](#5-guion-de-la-demo)
 6. [Solución de problemas](#6-solución-de-problemas)
 7. [Exportación e importación de datos](#7-exportación-e-importación-de-datos)
+8. [Conectar con un SAS Viya MCP Server real](#8-conectar-con-un-sas-viya-mcp-server-real)
 
 ## 1. Introducción
 
@@ -763,3 +764,160 @@ Para cambiar los datos hoy hay que modificar la generación en `src/data.js` (ca
 objetivo, ola de los últimos 14 días…) y volver a desplegar con `./scripts/deploy.ps1`. Si se cambian, hay que revisar
 también las cifras del guion (`node scripts/expected-values.mjs`) y el contenido de [../contenido-m365](../contenido-m365/README.md),
 que cita la ocupación de los últimos días.
+
+## 8. Conectar con un SAS Viya MCP Server real
+
+Esta demo simula el servidor. Con un SAS Viya del cliente, el agente se conecta al
+[SAS Viya MCP Server](https://github.com/sassoftware/sas-mcp-server) (`https://github.com/sassoftware/sas-mcp-server`)
+sin cambiar nada de Microsoft 365: el conocimiento de SharePoint, Work IQ y el contenido sintético o real siguen igual.
+Lo que cambia es el servidor MCP, su autenticación y las instrucciones del agente. Los pasos siguen la documentación de
+SAS ([README](https://github.com/sassoftware/sas-mcp-server/blob/main/README.md),
+[configuration.md](https://github.com/sassoftware/sas-mcp-server/blob/main/examples/configuration.md),
+[deploy/](https://github.com/sassoftware/sas-mcp-server/blob/main/deploy/README.md) y
+[examples/copilot-studio](https://github.com/sassoftware/sas-mcp-server/blob/main/examples/copilot-studio/README.md)).
+
+### Qué cambia respecto a la demo
+
+| Aspecto | Demo (simulador) | SAS Viya MCP Server real |
+|---|---|---|
+| Servidor | `hospital-bed-mcp` en ACA | Imagen `ghcr.io/sassoftware/sas-mcp-server` (o `uv run app`) en ACA, Kubernetes o un servidor |
+| Identidad | Entra ID (`Beds.Read`, `Camas.Lector`) | **SAS Logon**: cada llamada usa los permisos de SAS Viya del usuario. Para iniciar sesión con la cuenta de Microsoft, SAS Logon se configura con Entra ID como proveedor externo (OIDC o SAML), un ajuste de SAS Viya |
+| Autenticación en Copilot Studio | OAuth 2.0 → **Manual** | OAuth 2.0 → **Dynamic discovery**: el servidor MCP hace de proxy OAuth y Copilot Studio se registra solo (no hay Client ID ni secreto que copiar) |
+| Datos | SQLite generado al arrancar | Tablas CAS reales (o la exportación de la demo cargada en un caslib) |
+| `query_data` | SQLite sobre `bed_history` | FedSQL con `target` `cas` (`caslib.tabla`) o `compute` (`libref.tabla`) |
+| `score_data` | Previsión `bed-demand-demo` | Un **módulo MAS publicado** (modelo o decisión); sus entradas las define el módulo |
+| `export_report` | Parte en Markdown o CSV | Un **informe de Visual Analytics** existente, en PDF, PNG, XLSX, CSV o `summary` |
+| `describe_demo` | Catálogo de la demo | No existe: `list_caslibs`, `list_castables`, `get_castable_columns`, `list_mas_modules`, `list_reports` |
+| Glosario | Tabla `data_dictionary` | Glosario de negocio de SAS (`search_glossary_terms`, `get_glossary_term`) |
+| Herramientas | 4 | 140 en 12 bloques (*tiers*); se acotan con `MCP_TIERS` |
+
+### Paso 1. Preparar SAS Viya (administrador de SAS)
+
+1. **Comprobar la versión:** qué herramientas funcionan en la versión de Viya del cliente, en
+   [COMPATIBILITY.md](https://github.com/sassoftware/sas-mcp-server/blob/main/COMPATIBILITY.md).
+2. **Política de seguridad de contenido (CSP) de SAS Logon:** en SAS Environment Manager → Configuración →
+   `sas.commons.web.security` → *SAS Logon Manager* → `content-security-policy`, añade el dominio del servidor MCP a la
+   directiva `form-action`. Sin esto, la redirección tras iniciar sesión no llega al servidor MCP. (La documentación de
+   SAS propone quitar `form-action` solo para pruebas locales.)
+3. **Registrar el cliente OAuth `sas-mcp` en SAS Logon** con la URL de retorno del servidor MCP,
+   `https://<MCP_BASE_URL>/auth/callback`. SAS Viya no admite el registro dinámico de clientes, así que se hace una vez,
+   con el script de SAS (lee `.env` y pide credenciales de administrador de Viya):
+
+   ```sh
+   uv run python examples/register_mcp_client.py --dry-run   # ver qué registraría
+   uv run python examples/register_mcp_client.py
+   ```
+
+   La URL de retorno de **Copilot Studio** no se registra en SAS Logon: Copilot Studio se registra en el servidor MCP,
+   que es quien habla con SAS Logon.
+4. **Datos:** que las tablas de ocupación estén en un caslib accesible para los usuarios de la demo. Para probar con los
+   datos de la demo, exporta `bed_history` a CSV ([apartado 7](#exportar-a-csv-o-excel)) y cárgalo con SAS Data Explorer
+   o con la herramienta `upload_data` del propio MCP, y guárdalo con `save_castable` para que sobreviva a un reinicio de CAS.
+5. **Modelo de previsión:** publica en SAS Micro Analytic Service (MAS) un modelo o una decisión de SAS Intelligent
+   Decisioning con las entradas que necesite el caso (por ejemplo, hospital, servicio, horizonte, camas adicionales y
+   altas adicionales) y la regla de riesgo del 85 % y el 95 %. `score_data` no entrena: solo ejecuta módulos publicados.
+6. **Informe:** un informe de Visual Analytics con el parte de camas, si se quiere usar `export_report`.
+7. **Glosario (opcional):** términos de negocio para las columnas (camas operativas, ocupación…), equivalentes a
+   `data_dictionary`.
+
+### Paso 2. Desplegar el servidor MCP de SAS
+
+El servidor necesita una **URL HTTPS pública**, porque Copilot Studio lo llama desde la nube de Microsoft, y salida de red
+hacia `VIYA_ENDPOINT` (si SAS Viya está en los servidores del hospital, por ejemplo con integración de red virtual de ACA y
+una conexión privada).
+
+Variables de entorno (`.env` o variables de la Container App):
+
+| Variable | Valor | Por qué |
+|---|---|---|
+| `VIYA_ENDPOINT` | `https://<viya>` | Obligatoria |
+| `MCP_BASE_URL` | `https://<url-pública-del-mcp>` | Debe coincidir con la URL de retorno registrada en SAS Logon |
+| `CLIENT_ID` | `sas-mcp` | El cliente registrado en el paso 1 |
+| `MCP_SIGNING_KEY` | Cadena aleatoria fuerte (`openssl rand -base64 32`), **como secreto** | Firma los tokens del servidor; el valor por defecto es público |
+| `MCP_TOOL_RENAME` | `catalog_=infocat_` | **Obligatoria para Copilot Studio:** las herramientas `catalog_*` provocan el error MCS-2011 en todos los mensajes |
+| `MCP_TIERS` | `1,3,6,9` | Solo lo que usa el caso: descubrimiento de datos y `query_data` (1), informes y `export_report` (3), modelos y `score_data` (6) y glosario (9). Menos herramientas, mejor elección del modelo |
+| `MCP_READ_ONLY` | `false` | `true` retiraría `score_data`, que se considera una herramienta que inicia trabajo en el servidor |
+| `MCP_SERVER_NAME` | `SAS Viya Camas` | Nombre que ve el cliente |
+| `REQUESTS_CA_BUNDLE` / `SSL_CERT_FILE` | Ruta al certificado de la CA de Viya | Solo si Viya usa una CA propia |
+
+Ejemplo con Azure Container Apps (mismo patrón que esta demo; puerto 8134):
+
+```powershell
+az containerapp create -n ca-sas-mcp -g <rg> --environment <entorno> `
+  --image ghcr.io/sassoftware/sas-mcp-server:<versión> --ingress external --target-port 8134 `
+  --min-replicas 1 --max-replicas 1 --secrets "signing-key=<valor-aleatorio>" `
+  --env-vars VIYA_ENDPOINT=https://<viya> MCP_BASE_URL=https://<url-pública> CLIENT_ID=sas-mcp `
+             MCP_SIGNING_KEY=secretref:signing-key MCP_TOOL_RENAME=catalog_=infocat_ MCP_TIERS=1,3,6,9
+```
+
+- **Una sola réplica:** los registros OAuth de los clientes y las sesiones de cómputo se guardan en el propio proceso
+  (lo indica la documentación de despliegue de SAS).
+- **Registros OAuth persistentes:** se guardan en `/app/.local/share/fastmcp`. Sin un volumen (por ejemplo, Azure Files
+  montado en esa ruta), se pierden al reiniciar y la conexión de Copilot Studio deja de funcionar hasta crear de nuevo el
+  servidor MCP en el agente.
+- `MCP_BASE_URL` es el FQDN de la Container App; como las rutas OAuth del servidor van en la raíz del host
+  (`/authorize`, `/token`, `/register`, `/auth/callback`, `/.well-known/…`), ACA no necesita reglas de enrutamiento extra.
+- Fija una versión de la imagen en lugar de `latest`.
+
+**Comprobar:** `curl -i https://<url-pública>/mcp` debe devolver **401** con `WWW-Authenticate` y
+`resource_metadata`; abierta en el navegador, la misma URL muestra una página con la versión, el SAS Viya al que apunta y
+los bloques de herramientas.
+
+### Paso 3. Conectar el servidor en Copilot Studio
+
+1. **Herramientas → + Añadir herramienta → Model Context Protocol:**
+
+   | Campo | Valor |
+   |---|---|
+   | Nombre del servidor | `SAS Viya` (debe estar libre en el entorno) |
+   | Descripción | Analítica de SAS Viya del servicio de salud: consulta de tablas de camas, previsión de ocupación con el modelo publicado, informes de Visual Analytics y glosario de negocio. |
+   | URL del servidor | `https://<url-pública>/mcp` |
+   | Autenticación | **OAuth 2.0 → Dynamic discovery** |
+
+2. **Crear → Crear nueva conexión → Crear.** Se abre la página de consentimiento del servidor MCP con la URL de retorno de
+   Copilot Studio (`https://global.consent.azure-apim.net/redirect/...`): pulsa **Allow Access** e inicia sesión en SAS
+   Viya (o con la cuenta de Microsoft, si SAS Logon está federado con Entra ID).
+3. **Añadir al agente** y guardar. En la lista de herramientas del servidor puedes desactivar las que no use el caso.
+4. Copilot Studio guarda la lista de herramientas por conexión: si cambias `MCP_TIERS`, `MCP_TOOL_RENAME` o la versión del
+   servidor, crea un servidor MCP nuevo en el agente.
+
+Usa un agente nuevo o quita del agente el servidor de la demo: con los dos, el modelo mezclaría herramientas con el mismo
+nombre y datos distintos.
+
+### Paso 4. Adaptar las instrucciones del agente
+
+Parte de las instrucciones del [paso 8](#paso-8-configurar-el-agente) (o de las del harness estándar) con estos cambios:
+
+1. En **# Aviso obligatorio**, quita que las cifras son simuladas. Si los correos, chats y documentos siguen siendo los
+   sintéticos de la demo, dilo solo de ellos.
+2. Sustituye los puntos 1 a 5 de **# Herramientas** por (con los nombres reales del caslib, la tabla, el módulo y el informe):
+
+   ```markdown
+   1. Descubrimiento: si no conoces las tablas o sus columnas, usa list_caslibs, list_castables y get_castable_columns. No inventes nombres de tablas ni de columnas.
+   2. Histórico de camas: query_data con target «cas» y un único SELECT de FedSQL sobre <CASLIB>.<TABLA_CAMAS>, con el nombre de la tabla cualificado por su caslib. Agrega en la propia consulta. Las macros de SAS (% y &) no están permitidas.
+   3. Significado de columnas o indicadores: search_glossary_terms y get_glossary_term.
+   4. Previsión y escenarios: antes de puntuar, usa get_mas_module_step_signature sobre el módulo «<MODULO_PREVISION>», paso «<PASO>», para conocer sus entradas. Después, score_data con module_id «<MODULO_PREVISION>», step_id «<PASO>» e input_data con esas entradas. Para comparar escenarios, llama una vez con el escenario base y otra con el escenario.
+   5. Parte de la reunión de camas: export_report del informe «<ID_INFORME>» (búscalo con list_reports) en formato pdf o xlsx, o summary para resumirlo en la respuesta.
+   ```
+
+3. En **# Reglas sobre los números**, sustituye la referencia a `model_version` y `rules.version` por los campos que
+   devuelva el módulo, y la regla del 85 % y el 95 % por la que aplique el modelo o la decisión publicados.
+4. Las secciones de conocimiento de SharePoint, Work IQ (o las herramientas de Microsoft 365) y límites no cambian.
+
+### Paso 5. Probar
+
+1. Pregunta «¿Con qué SAS Viya estás conectado y con qué usuario?»: el agente puede usar `server_status`, que devuelve el
+   endpoint, el usuario del token y su caducidad, sin secretos.
+2. Repite los actos del [guion](#5-guion-de-la-demo) con tus datos. Las cifras serán las de tu SAS Viya, no las del guion.
+3. Si algo falla:
+
+   | Síntoma | Causa y solución |
+   |---|---|
+   | `MCS-2011` en todos los mensajes | Falta `MCP_TOOL_RENAME=catalog_=infocat_`; ponlo, reinicia el servidor y crea un servidor MCP **nuevo** en el agente |
+   | «Invalid redirect» al iniciar sesión | `https://<MCP_BASE_URL>/auth/callback` no está registrada en el cliente `sas-mcp` de SAS Logon: `register_mcp_client.py` |
+   | Tras iniciar sesión en SAS Logon, no vuelve | La directiva `form-action` de la CSP de SAS Logon no incluye el dominio del servidor MCP |
+   | La conexión deja de funcionar tras reiniciar el servidor | Se perdieron los registros OAuth: monta un volumen en `/app/.local/share/fastmcp` y crea de nuevo el servidor MCP en el agente |
+   | `score_data` no aparece | `MCP_READ_ONLY=true` o falta el bloque 6 en `MCP_TIERS` |
+   | El usuario no ve tablas, modelos o informes | Permisos de SAS Viya de ese usuario: el servidor usa su identidad |
+
+Más casos en el [TROUBLESHOOTING de SAS](https://github.com/sassoftware/sas-mcp-server/blob/main/TROUBLESHOOTING.md).

@@ -16,7 +16,7 @@ reunión diaria de camas y el Comité de Contingencia. Combina:
 
 | Carpeta | Qué contiene |
 |---|---|
-| [hospital-bed-mcp/](hospital-bed-mcp/README.md) | Servidor MCP (Node 24), scripts de despliegue en Azure y **README principal**: arquitectura, seguridad, prerrequisitos, despliegue paso a paso del MCP y del agente, guion de la demo, solución de problemas y exportación de datos |
+| [hospital-bed-mcp/](hospital-bed-mcp/README.md) | Servidor MCP (Node 24), scripts de despliegue en Azure y **README principal**: arquitectura, seguridad, prerrequisitos, despliegue paso a paso del MCP y del agente, guion de la demo, solución de problemas, exportación de datos y cómo conectar con un SAS Viya MCP Server real |
 | [contenido-m365/](contenido-m365/README.md) | Contenido sintético de Microsoft 365 (política, plan de contingencia, procedimiento, recursos, correos, reuniones y chats) y el programa que lo siembra en un tenant de demo |
 | [config.example.json](config.example.json) | Plantilla de `config.local.json`, con los datos de tu tenant (no se publica) |
 
