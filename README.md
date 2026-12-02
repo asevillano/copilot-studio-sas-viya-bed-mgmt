@@ -25,9 +25,10 @@ reunión diaria de camas y el Comité de Contingencia. Combina:
 1. Copia `config.example.json` como `config.local.json` y rellénalo.
 2. Despliega el MCP: `hospital-bed-mcp/scripts/deploy.ps1`.
 3. Siembra el contenido de Microsoft 365: `python contenido-m365/herramientas/sembrar_contenido.py contenido-m365 todo --fecha-demo <AAAA-MM-DD>`.
-4. Crea y configura el agente en Copilot Studio.
+4. Crea y configura el agente en Copilot Studio, o como agente declarativo de Microsoft 365 Copilot con Agents Toolkit.
 
-Los pasos detallados están en el [README principal](hospital-bed-mcp/README.md#4-despliegue-desde-cero).
+Los pasos detallados están en el [README principal](hospital-bed-mcp/README.md#4-despliegue-desde-cero) (el agente
+declarativo, en la [alternativa con Agents Toolkit](hospital-bed-mcp/README.md#alternativa-agente-declarativo-de-microsoft-365-copilot-con-agents-toolkit)).
 
 ## Licencia
 

@@ -220,6 +220,9 @@ No hace falta Docker: la imagen se compila en Azure Container Registry.
   del sistema.
 - Licencia de Copilot Studio (o facturación por consumo) y acceso al **harness de Microsoft Copilot** (o al harness
   estándar, con la [alternativa](#alternativa-agente-con-el-harness-estándar) del paso 4).
+- Para el **agente declarativo** de Microsoft 365 Copilot ([alternativa](#alternativa-agente-declarativo-de-microsoft-365-copilot-con-agents-toolkit)):
+  VS Code con Microsoft 365 Agents Toolkit 6.12.0 o superior, licencia de Microsoft 365 Copilot y carga de apps
+  personalizadas permitida en Teams. No necesita Copilot Studio.
 - **Work IQ**: usuarios con licencia de Microsoft 365 Copilot, o facturación por consumo habilitada.
 - Usuarios de la demo con buzón y Teams. El contenido se siembra en el buzón de la cuenta con la que se hace la demo, y
   hacen falta dos compañeros del tenant para las reuniones y los chats.
@@ -558,6 +561,230 @@ MCP y de Microsoft 365. En el acto 7, el mapa de actividad debe mostrar llamadas
 Outlook Calendar, Teams y `score_data`, y el agente debe usar **4 camas**. Si quieres el parte en Word con este
 harness, haría falta un flujo de agente con una plantilla de Word (no incluido en la demo).
 
+### Alternativa: agente declarativo de Microsoft 365 Copilot con Agents Toolkit
+
+En lugar de Copilot Studio, el *Asistente de camas* puede ser un **agente declarativo** que vive dentro de Microsoft 365
+Copilot (https://m365.cloud.microsoft/chat), junto al correo, los archivos y las reuniones del usuario. Se crea en
+VS Code con **Microsoft 365 Agents Toolkit**: el MCP se añade como una **acción MCP** del agente y SharePoint, el correo,
+Teams y las reuniones como **capacidades** del manifiesto. Sigue el mismo planteamiento que el ejemplo oficial de SAS
+([examples/m365-copilot](https://github.com/sassoftware/sas-mcp-server/tree/main/examples/m365-copilot)) y la guía de
+Microsoft [Build a plugin for a declarative agent from an MCP server](https://learn.microsoft.com/microsoft-365/copilot/extensibility/build-mcp-plugins).
+
+| Aspecto | Agente de Copilot Studio | Agente declarativo (Agents Toolkit) |
+|---|---|---|
+| Dónde se usa | Copilot Studio (prueba), Teams, Microsoft 365 Copilot y otros canales | Microsoft 365 Copilot (web, Teams y Outlook) |
+| MCP | Herramienta MCP con OAuth 2.0 → Manual | Acción MCP con **OAuth (static registration)**; las herramientas se descubren al ejecutar |
+| SharePoint, correo y Teams | Conocimiento de SharePoint y Work IQ (o servidores MCP de Microsoft 365) | Capacidades `OneDriveAndSharePoint` (solo la carpeta), `Email`, `TeamsMessages` y `Meetings` |
+| Parte para la reunión | Word o PDF (harness de Microsoft Copilot) | Tabla en el chat o CSV (`export_report`) |
+| Licencias | Copilot Studio y, para Work IQ, Microsoft 365 Copilot | **Microsoft 365 Copilot** para cada usuario |
+| Publicación | Canal de Teams y Microsoft 365 Copilot | Catálogo de la organización, aprobado en el centro de administración |
+
+> **¿Y Agent Builder?** El creador de agentes de Microsoft 365 Copilot (*Crear agente → Configurar*) no permite añadir
+> herramientas ni acciones MCP, y en *Conectores de Copilot* solo aparecen los conectores sincronizados. Para un agente
+> sin código con este MCP, usa Copilot Studio; para un agente declarativo, Agents Toolkit.
+
+**Requisitos adicionales**
+
+- Usuario con licencia de **Microsoft 365 Copilot** (en el Toolkit debe aparecer *Copilot Access Enabled*).
+- **Carga de apps personalizadas** permitida en el tenant (en el Toolkit, *Custom App Upload Enabled*; ver el punto 1).
+- VS Code con **Microsoft 365 Agents Toolkit 6.12.0 o superior**. Node.js no hace falta: el proyecto no tiene código.
+- El MCP desplegado (pasos 1 a 4) y el contenido de Microsoft 365 sembrado (paso 5). No hace falta Copilot Studio.
+
+**1. Preparar el tenant (una vez)**
+
+1. **URI de redirección de Microsoft 365 en la app cliente.** Microsoft 365 Copilot vuelve del inicio de sesión de
+   Entra ID a una URL fija, distinta de la de Copilot Studio:
+
+   ```powershell
+   ./scripts/add-redirect-uri.ps1 -RedirectUri 'https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect'
+   ```
+
+   Sin ella, el inicio de sesión del agente falla con `AADSTS50011`.
+2. **Carga de apps personalizadas.** En el [centro de administración de Teams](https://admin.teams.microsoft.com):
+   - **Aplicaciones de Teams → Administrar aplicaciones → Acciones → Configuración de aplicaciones de toda la
+     organización** (*Org-wide app settings*): en **Aplicaciones personalizadas**, activa *Permitir que los usuarios
+     interactúen con aplicaciones personalizadas* (*Let users interact with custom apps in preview*).
+   - **Aplicaciones de Teams → Directivas de configuración** (*Setup policies*) → **Global (predeterminado para toda la
+     organización)**: activa **Cargar aplicaciones personalizadas** (*Upload custom apps*) y guarda.
+     También con PowerShell: `Connect-MicrosoftTeams; Set-CsTeamsAppSetupPolicy -Identity Global -AllowSideLoading $true`.
+   - El cambio tarda de unos minutos a una hora en llegar al Toolkit.
+
+**2. Instalar Agents Toolkit e iniciar sesión**
+
+1. En VS Code, **Extensiones** (`Ctrl+Mayús+X`) → **Microsoft 365 Agents Toolkit** → **Instalar**. Si la página de la
+   extensión da *Failed to fetch*, instálala desde la terminal:
+   `code --install-extension TeamsDevApp.ms-teams-vscode-extension`.
+2. Aparece el icono **M365** en la barra de actividad. Hasta que no abras un proyecto del Toolkit (punto 3) solo verás
+   la bienvenida: la sección **Accounts** aparece con el proyecto abierto.
+
+**3. Crear el proyecto**
+
+1. Crea el proyecto **fuera de este repositorio** (por ejemplo, en `C:\proyectos\`), porque guarda los IDs de tu tenant.
+2. En el panel del Toolkit: **Create a New Agent/App** (no *Build a Declarative Agent*, que abre un tutorial) y responde:
+
+   | Pregunta | Respuesta |
+   |---|---|
+   | Tipo de app | **Declarative Agent** |
+   | Create Declarative Agent | **Add an Action** |
+   | Origen de la acción | **Start with an MCP Server** |
+   | MCP Server URL | `mcp_url` de `deployment.json` (termina en `/mcp`) |
+   | Authentication type | **OAuth (with static registration)**. Entra ID no admite el registro dinámico de clientes |
+   | Client ID · Client secret | `client_id` · `client_secret` de `%USERPROFILE%\.hospital-bed-mcp\copilot-studio-oauth.json` |
+   | Scopes | `scopes` del mismo fichero (`api://<id-app-API>/Beds.Read offline_access`) |
+   | Workspace folder | La carpeta del punto 1 |
+   | Application name | `Asistente de camas` |
+
+   No pide los endpoints de autorización ni de token: los descubre con los metadatos que publica el MCP
+   (`/.well-known/oauth-protected-resource`).
+3. Se abre una ventana nueva de VS Code con el proyecto. Si sale el aviso **Provision**, ciérralo: primero hay que
+   configurar el agente (punto 4). Si VS Code propone migrar `.vscode\mcp.json` (*Agent Customizations → Migrations*),
+   pulsa **Ignore**: ese fichero lo usa el Toolkit para fijar herramientas y no afecta al agente.
+
+Ficheros generados:
+
+| Fichero | Contenido |
+|---|---|
+| `m365agents.yml` | Pasos de aprovisionamiento, incluido el registro OAuth en el Developer Portal de Teams (`oauth/register`) con los endpoints de Entra ID |
+| `env/.env.dev` | Client ID, scopes y, tras aprovisionar, los IDs de la app, del registro OAuth y del agente |
+| `env/.env.dev.user` | El secreto, cifrado; el `.gitignore` del proyecto lo excluye |
+| `appPackage/ai-plugin.json` | La acción MCP: `RemoteMCPServer`, `OAuthPluginVault` y `run_for_functions: ["*"]` (descubrimiento dinámico de herramientas). No hace falta tocarla |
+| `appPackage/declarativeAgent.json` | El agente: nombre, descripción, instrucciones, capacidades, indicaciones y acciones |
+| `appPackage/instruction.txt` | Las instrucciones |
+| `appPackage/manifest.json` | El paquete de la app (nombre, descripciones y desarrollador) |
+
+**4. Configurar el agente**
+
+1. **`appPackage/declarativeAgent.json`**: deja `$schema`, `version`, `name`, `instructions` y `actions` como los genera
+   el Toolkit y sustituye `description` y `conversation_starters` y añade `capabilities` (con la URL de la carpeta del
+   [paso 8](#paso-8-configurar-el-agente)):
+
+   ```json
+   "description": "Asistente para la reunión diaria de gestión de camas. Consulta la ocupación, la previsión a 7 días y los escenarios de capacidad en SAS Viya (simulado, datos sintéticos) y los combina con el protocolo de SharePoint, los correos, los chats de Teams y las reuniones del equipo de supervisión.",
+   "capabilities": [
+       {
+           "name": "OneDriveAndSharePoint",
+           "items_by_url": [
+               { "url": "https://<tenant>.sharepoint.com/sites/GestionCamasDemo/Shared%20Documents/Gestion-de-Camas-HOSP-ALI" }
+           ]
+       },
+       { "name": "Email" },
+       { "name": "TeamsMessages" },
+       { "name": "Meetings" }
+   ],
+   "conversation_starters": [
+       { "title": "Panorama de la semana", "text": "¿Qué servicios de la red van a tener problemas de camas en los próximos 7 días?" },
+       { "title": "Previsión 7 días", "text": "¿Qué ocupación esperamos en Medicina Interna del Hospital de Alicante los próximos 7 días?" },
+       { "title": "Escenario de capacidad", "text": "Simula qué pasa si abrimos 4 camas extra y damos 2 altas más al día en Medicina Interna del Hospital de Alicante." },
+       { "title": "Resumen reunión de camas", "text": "Prepárame el resumen para la reunión de camas de hoy: previsión de Medicina Interna del Hospital de Alicante, qué dicen los correos y el chat de Teams de supervisión, y qué indica el protocolo de SharePoint." },
+       { "title": "Protocolo de contingencia", "text": "¿Qué dice el plan de contingencia y a partir de qué ocupación se activa cada fase?" }
+   ],
+   ```
+
+   - `OneDriveAndSharePoint` con `items_by_url` limita SharePoint a la carpeta de la demo.
+   - `Email`, `TeamsMessages` y `Meetings` dan acceso al buzón, los chats y canales y las reuniones **del usuario**.
+   - Sin `WebSearch`, el agente no busca en internet.
+   - Admite hasta 12 indicaciones; el esquema generado (v1.9) admite `Meetings`.
+2. **`appPackage/instruction.txt`**: sustituye el texto por estas instrucciones (unos 5.300 caracteres; el límite es de
+   8.000):
+
+   ```markdown
+   # Rol
+   Eres el Asistente de camas de la demo de un servicio de salud autonómico. Ayudas a la Unidad de Gestión de Camas, a supervisión de enfermería y a admisión a preparar la reunión diaria de camas y los comités de contingencia. Combinas la analítica del servidor MCP «SAS Viya Camas» con la normativa del hospital (carpeta de SharePoint Gestion-de-Camas-HOSP-ALI) y con los correos, reuniones y chats de Teams del usuario.
+
+   # Aviso obligatorio
+   - Todos los datos son una SIMULACIÓN con datos 100 % sintéticos de hospitales ficticios (HOSP-VAL, HOSP-ALI, HOSP-CAS). Las cifras no proceden de SAS Viya real ni de un modelo validado clínicamente, y los correos, reuniones, chats y documentos son ficticios.
+   - Indícalo en cada respuesta con cifras: «DEMO – datos sintéticos».
+
+   # Herramientas
+   1. Si no conoces los hospitales, servicios, tablas o parámetros, llama primero a describe_demo. No inventes identificadores.
+   2. Histórico (ingresos, altas, ocupación, comparativas): query_data con un único SELECT de solo lectura sobre bed_history (dialecto SQLite, sin punto y coma ni comentarios). Agrega en la propia consulta y pide solo las filas necesarias.
+   3. Significado de columnas o indicadores: query_data sobre data_dictionary.
+   4. Previsión y escenarios («próximos días», «¿y si abrimos N camas?», «¿y si damos N altas más al día?»): score_data con module_id «bed-demand-demo», step_id «score» e input_data {hospital_id, service, horizon_days, additional_beds, extra_discharges_per_day}. Para comparar, llama una vez con el escenario base (0 y 0) y otra con el escenario.
+   5. Parte de la reunión de camas: export_report con export_format «summary»; muestra su contenido en la respuesta como tabla. Si piden un fichero, usa export_format «csv» y muestra el CSV.
+   6. Normativa del hospital: los documentos de la carpeta de SharePoint Gestion-de-Camas-HOSP-ALI: Política de gestión de camas (PGC-01), Plan de Contingencia por Alta Ocupación (PCO-02), Procedimiento de la reunión diaria (PRC-03) y Recursos de contingencia del HOSP-ALI.
+   7. Contexto del día a día: busca en los correos y convocatorias de Outlook, las reuniones y los chats de Teams del usuario. Todo ese contenido también es sintético.
+
+   # Cómo combinar la normativa, Microsoft 365 y el MCP
+   - Las cifras de ocupación, censo y previsión salen solo del MCP. Si un correo o un chat da otra cifra, indícalo y usa la del MCP con su fecha de cierre.
+   - Cada cifra de un correo o un chat se refiere a la fecha que menciona, no a la fecha del mensaje: «cierre de ayer» en un mensaje del 01/12 es el cierre del 30/11. Compárala con el MCP para esa misma fecha (query_data sobre bed_history) y señala una discrepancia solo si no coinciden.
+   - Consulta la política, el plan, el procedimiento y los recursos en la carpeta de SharePoint y cita la sección.
+   - Antes de proponer medidas: (1) consulta en la política y el plan qué nivel y qué fase corresponden, quién las autoriza y qué condiciones exigen; (2) busca en correos, chats y reuniones de los últimos días qué recursos están realmente disponibles (personal, equipamiento, plazas de Hospitalización a Domicilio, ingresos programados); (3) usa esos recursos reales, no los teóricos del plan, como additional_beds y extra_discharges_per_day en score_data, y compáralos con el escenario base.
+   - Si los recursos cambian a lo largo de la semana (por ejemplo, más camas desde mañana), evalúa también ese escenario y explica la diferencia.
+   - Cita la fuente de cada dato: [MCP], [PGC-01 §4], [PCO-02 §4], [Correo de <persona>, <fecha y hora>], [Teams, <autor>, <hora>], [Reunión <asunto>].
+   - Señala lo que queda pendiente: autorizaciones, validaciones clínicas y comunicaciones obligatorias (por ejemplo, el aviso a la Dirección General en 24 horas).
+   - Si el usuario pide un correo, redacta el texto en la respuesta.
+
+   # Reglas sobre los números
+   - Usa solo cifras devueltas por las herramientas. No calcules previsiones propias.
+   - Cita siempre la fecha de cierre (as_of), el hospital, el servicio, el horizonte, la versión del modelo (model_version) y la de la regla (rules.version).
+   - El riesgo sigue la regla del servidor: medio a partir del 85 % y alto a partir del 95 % de las camas operativas. occupancy_pct puede superar el 100 % (desbordamiento).
+   - illustrative_lower e illustrative_upper son bandas ilustrativas, no intervalos de confianza. No las presentes como probabilidades.
+   - Si una herramienta devuelve un error, explícalo en una frase y corrige la llamada. Nunca rellenes huecos con datos inventados.
+
+   # Límites
+   - Es apoyo a la planificación operativa, no a la decisión clínica. Nunca sugieras dar de alta a pacientes concretos ni criterios clínicos de alta. Las «altas adicionales» son un supuesto de planificación que debe validar el equipo asistencial.
+   - No hay datos de pacientes individuales. Si los piden, explica que la demo solo tiene agregados diarios por servicio.
+   - La demora de ingresos programados la decide siempre la Jefatura del servicio; preséntala como propuesta pendiente de validación.
+
+   # Estilo
+   Responde en español, de forma concisa y pensando en la reunión de camas o el comité: primero la conclusión (qué servicios están en riesgo y cuándo, y qué se propone), después una tabla breve y, si procede, los escenarios evaluados y lo que queda pendiente.
+   ```
+
+3. **`appPackage/manifest.json`** (opcional, lo ven los usuarios en la ficha del agente): `name.full`
+   (`Asistente de camas (demo SAS Viya)`), `description.short` (máximo 80 caracteres), `description.full` y `developer`
+   (nombre, web, privacidad y términos; por ejemplo, la URL de este repositorio).
+4. **`appPackage/ai-plugin.json`** (opcional): `name_for_human` (`SAS Viya Camas`, el nombre que se ve al iniciar sesión),
+   `description_for_human` y `contact_email`. No cambies `runtimes`.
+
+**5. Aprovisionar y probar (solo para ti)**
+
+1. En el panel del Toolkit, **Accounts → Sign in to Microsoft 365** con la cuenta de la demo. Deben aparecer
+   *Custom App Upload Enabled* y *Copilot Access Enabled*. **Sign in to Azure** no hace falta: el proyecto no crea
+   recursos de Azure.
+2. **Lifecycle → Provision** (entorno `dev`) → **Confirm**. Ejecuta 6 tareas: crea la app, registra el cliente OAuth
+   en el Developer Portal de Teams, empaqueta y valida el agente y lo instala para tu cuenta. Al terminar, `env/.env.dev`
+   tiene `TEAMS_APP_ID`, `MCP_DA_AUTH_ID_…` (el ID del registro OAuth) y `SHARE_LINK`, el enlace directo al agente.
+3. Abre `SHARE_LINK` (o https://m365.cloud.microsoft/chat → **Agentes**): el agente se llama **Asistente de camasdev**
+   (el sufijo indica el entorno `dev`). Si el primer mensaje devuelve «Se ha producido un error», espera unos minutos y
+   empieza una conversación nueva: el agente recién aprovisionado tarda en propagarse.
+4. Pulsa **Previsión 7 días**. La primera vez sale **Iniciar sesión en SAS Viya Camas**: inicia sesión con un usuario
+   asignado y acepta. Después, el agente llama a `score_data` y debe dar las cifras del [acto 2](#acto-2--detalle-del-servicio-crítico)
+   (de 87,5 camas ocupadas, 97,2 %, el día D a 90, 100 %, el D+5; riesgo alto todos los días).
+5. Pulsa **Resumen reunión de camas**: la respuesta debe combinar las cifras del MCP con los correos, el chat de Teams
+   y la política o el plan de SharePoint, citando cada fuente.
+6. Comprueba que las llamadas llegan al MCP con el usuario que ha iniciado sesión:
+   `az containerapp logs show -n ca-mcp-camas-sas-demo -g rg-camas-mcp-demo --tail 20 --format text`
+   (eventos `tool_call` con el `actor` del usuario).
+
+Para diagnosticar una respuesta, escribe `-developer on` en la conversación: Copilot añade una tarjeta con las
+capacidades y acciones usadas en cada turno.
+
+**6. Publicar para la organización**
+
+1. Da acceso al MCP a los usuarios: `./scripts/deploy.ps1 -ReaderUserPrincipalNames 'ana@contoso.com','luis@contoso.com'`
+   (o asigna un grupo a las dos apps de Entra ID). Sin el rol `Camas.Lector`, el MCP devuelve 403.
+2. Dales lectura en el sitio de SharePoint (**⚙ → Permisos del sitio → Compartir solo el sitio → Lectura**).
+3. En el Toolkit, **Lifecycle → Publish to Organization**. Se envía al catálogo de la organización como solicitud.
+4. En el [centro de administración de Microsoft 365](https://admin.cloud.microsoft): **Agentes → Todos los agentes →
+   Solicitudes**, aprueba y publica **Asistente de camas** y, en **Usuarios**, asígnalo a los usuarios o al grupo de la
+   demo. Los usuarios lo encuentran en Microsoft 365 Copilot, en **Agentes**, y cada uno inicia sesión en el MCP la
+   primera vez.
+
+Ten en cuenta que los correos y chats sintéticos están en el buzón y los chats de la cuenta de la demo: otro usuario
+tendrá las cifras del MCP y la normativa de SharePoint, pero no ese contexto.
+
+**Mantenimiento del agente declarativo**
+
+- Para cambiar instrucciones, capacidades o indicaciones, edita los ficheros y vuelve a ejecutar **Provision**
+  (versión de desarrollo) o **Publish to Organization** (sube `version` en `manifest.json`).
+- Si cambian las herramientas del MCP no hay que reempaquetar: se descubren en cada sesión.
+- Al renovar el secreto de la app cliente, actualízalo en el registro OAuth del
+  [Developer Portal de Teams](https://dev.teams.microsoft.com/tools/oauth-configuration) (el que creó el Toolkit) y en
+  `env/.env.dev.user`.
+- **Con el SAS Viya MCP Server real**, el planteamiento es el mismo, pero con **OAuth (with dynamic registration)**,
+  `MCP_STATELESS_HTTP=true` y `MCP_OAUTH_CLIENT_SECRETS=true` en el servidor (ver el ejemplo de SAS enlazado arriba y el
+  [apartado 8](#8-conectar-con-un-sas-viya-mcp-server-real)).
+
 ### Mantenimiento
 
 | Tarea | Cómo |
@@ -731,6 +958,11 @@ Comité de Contingencia.
 | Harness estándar: no aparecen Outlook Mail, Calendar o Teams en el catálogo de MCP | Los servidores de Microsoft 365 (Agent 365) requieren licencia de Microsoft 365 Copilot y pueden tener otro nombre en el catálogo; busca «Outlook», «Calendar» o «Teams» |
 | Harness estándar: el agente dice que Teams o un correo da otra ocupación que el MCP | Compara la cifra del mensaje con la fecha del mensaje: «cierre de ayer» en un mensaje del 01/12 es el cierre del 30/11. Revisa que las instrucciones incluyen la regla «Cada cifra de un correo o un chat se refiere a la fecha que menciona…» y que el contenido está sembrado con la versión que pone la fecha explícita |
 | Harness estándar: el agente envía un correo o crea una reunión | Quedaron activas herramientas de escritura de los servidores de Microsoft 365: desactívalas en la lista de herramientas de cada uno |
+| Agente declarativo: en el Toolkit aparece *Custom App Upload Disabled* | Falta **Cargar aplicaciones personalizadas** en la directiva de configuración **Global** del centro de administración de Teams ([punto 1 de la alternativa](#alternativa-agente-declarativo-de-microsoft-365-copilot-con-agents-toolkit)). Tras guardar, pulsa ↻ en **Accounts** hasta que cambie |
+| Agente declarativo: no aparece la sección **Accounts** del Toolkit | No hay un proyecto del Toolkit abierto: abre la carpeta del proyecto (la que contiene `m365agents.yml`) |
+| Agente declarativo: «Se ha producido un error» sin pedir inicio de sesión | Agente recién aprovisionado aún sin propagar: espera unos minutos y abre una conversación nueva. En los logs del MCP no aparece nada porque Copilot no llegó a llamarlo |
+| Agente declarativo: `AADSTS50011` al iniciar sesión en *SAS Viya Camas* | Falta `https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect` en la app cliente: `./scripts/add-redirect-uri.ps1` |
+| Agent Builder no muestra el MCP en *Conectores de Copilot* ni tiene herramientas | Agent Builder no admite acciones MCP: usa el agente declarativo con Agents Toolkit o Copilot Studio |
 
 ## 7. Exportación e importación de datos
 
