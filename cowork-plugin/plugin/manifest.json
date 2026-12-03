@@ -1,0 +1,42 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.28/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.28",
+  "version": "1.0.0",
+  "id": "76613491-5baa-4fd5-b9c3-0ffb749d994d",
+  "developer": {
+    "name": "Demo camas SAS Viya",
+    "websiteUrl": "https://github.com/asevillano/copilot-studio-sas-viya-bed-mgmt",
+    "privacyUrl": "https://privacy.microsoft.com/es-es/privacystatement",
+    "termsOfUseUrl": "https://github.com/asevillano/copilot-studio-sas-viya-bed-mgmt/blob/main/LICENSE"
+  },
+  "name": {
+    "short": "Camas SAS Viya (demo)",
+    "full": "Gestión de camas con SAS Viya (simulado) para Copilot Cowork"
+  },
+  "description": {
+    "short": "Reunión de camas y Comité con SAS Viya simulado y Microsoft 365",
+    "full": "Aptitud y conector MCP de demostración para preparar la reunión diaria de camas y el Comité de Contingencia: histórico, previsión a 7 días y escenarios del SAS Viya MCP Server simulado, combinados con la normativa de SharePoint y los correos, reuniones y chats de Teams del usuario. Datos 100 % sintéticos de hospitales ficticios; no es SAS ni un modelo validado clínicamente."
+  },
+  "icons": {
+    "color": "color.png",
+    "outline": "outline.png"
+  },
+  "accentColor": "#0B5CAD",
+  "agentSkills": [
+    { "folder": "./skills/reunion-camas-sas-viya" }
+  ],
+  "agentConnectors": [
+    {
+      "id": "sas-viya-camas",
+      "displayName": "SAS Viya Camas (simulado)",
+      "description": "Simulación del SAS Viya MCP Server con datos sintéticos de camas hospitalarias: histórico de ocupación (query_data), previsión a 7 días y escenarios (score_data), parte diario (export_report) y catálogo (describe_demo).",
+      "toolSource": {
+        "remoteMcpServer": {
+          "mcpServerUrl": "{{MCP_URL}}",
+          "mcpToolDescription": { "file": "sas-viya-camas-tools.json" },
+          "authorization": { "type": "None" }
+        }
+      }
+    }
+  ]
+}

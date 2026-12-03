@@ -16,3 +16,9 @@ __pycache__/
 coverage/
 .env
 ~$*
+
+# Plugin de Cowork: datos del tenant y paquetes generados
+cowork-plugin/plugin/auth-ref.txt
+cowork-plugin/plugin/mcp-url.txt
+cowork-plugin/plugin/dist/
+cowork-plugin/plugin/build/

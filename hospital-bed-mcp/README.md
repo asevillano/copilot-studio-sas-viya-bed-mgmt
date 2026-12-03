@@ -223,6 +223,8 @@ No hace falta Docker: la imagen se compila en Azure Container Registry.
 - Para el **agente declarativo** de Microsoft 365 Copilot ([alternativa](#alternativa-agente-declarativo-de-microsoft-365-copilot-con-agents-toolkit)):
   VS Code con Microsoft 365 Agents Toolkit 6.12.0 o superior, licencia de Microsoft 365 Copilot y carga de apps
   personalizadas permitida en Teams. No necesita Copilot Studio.
+- Para el **plugin de Copilot Cowork** ([alternativa](#alternativa-plugin-de-copilot-cowork)): licencia de Microsoft 365
+  Copilot, facturación por uso (Copilot Credits) con directiva de gasto y Python con `pyyaml`, `pillow` y `jsonschema`.
 - **Work IQ**: usuarios con licencia de Microsoft 365 Copilot, o facturación por consumo habilitada.
 - Usuarios de la demo con buzón y Teams. El contenido se siembra en el buzón de la cuenta con la que se hace la demo, y
   hacen falta dos compañeros del tenant para las reuniones y los chats.
@@ -785,6 +787,137 @@ tendrá las cifras del MCP y la normativa de SharePoint, pero no ese contexto.
   `MCP_STATELESS_HTTP=true` y `MCP_OAUTH_CLIENT_SECRETS=true` en el servidor (ver el ejemplo de SAS enlazado arriba y el
   [apartado 8](#8-conectar-con-un-sas-viya-mcp-server-real)).
 
+### Alternativa: plugin de Copilot Cowork
+
+**Copilot Cowork** es el modo de Microsoft 365 Copilot que ejecuta tareas de varios pasos (lee, consulta, genera
+documentos) y que se amplía con **plugins**: un ZIP con un manifiesto de aplicación de Microsoft 365, una o varias
+**aptitudes** (*skills*, instrucciones en Markdown que Cowork activa cuando la petición encaja) y, si hace falta,
+**conectores MCP**. La carpeta [../cowork-plugin](../cowork-plugin) contiene el plugin *Camas SAS Viya (demo)*:
+
+| Pieza | Qué hace |
+|---|---|
+| Aptitud `reunion-camas-sas-viya` ([SKILL.md](../cowork-plugin/skill/reunion-camas-sas-viya/SKILL.md)) | Se activa con peticiones como «qué ocupación esperamos», «qué pasa si abrimos N camas», «prepara el parte» o «prepara el Comité». Sigue el guion de la demo (actos 1 a 7) con las mismas reglas que el agente: cifras solo del MCP, fecha de las cifras de los mensajes, recursos reales, citas de fuente y límites clínicos |
+| `references/` de la aptitud | Parámetros, tablas y consultas SQL de ejemplo del conector, y el formato del parte en Word y de la propuesta al Comité |
+| Conector **SAS Viya Camas (simulado)** | El MCP de esta demo, con `OAuthPluginVault`: cada llamada lleva el token de Entra ID del usuario |
+| SharePoint, Outlook y Teams | No van en el manifiesto: Cowork ya trabaja con los datos de Microsoft 365 del usuario. La aptitud le dice qué carpeta, correos y chats usar |
+
+Las 4 herramientas declaran `readOnlyHint: true`, así que Cowork las llama **sin pedir aprobación**. Los correos los deja
+en Borradores y pide confirmación antes de enviar nada.
+
+| Aspecto | Agente declarativo | Plugin de Cowork |
+|---|---|---|
+| Dónde se usa | Microsoft 365 Copilot, en **Agentes** | Microsoft 365 Copilot, modo **Cowork** (activado en la tarea) |
+| Cómo se crea | Agents Toolkit | ZIP construido con `build_plugin.py` (sin Toolkit) y cargado en *Complementos* |
+| Instrucciones | Fijas en el agente | Aptitud que Cowork activa según la petición |
+| Parte para la reunión | Tabla o CSV | **Word o Excel** generados por Cowork |
+| Licencias | Microsoft 365 Copilot | Microsoft 365 Copilot y **facturación por uso** (Copilot Credits) |
+
+**Requisitos adicionales**
+
+- Usuario con licencia de Microsoft 365 Copilot, **facturación por uso (Copilot Credits) activada** y el usuario en una
+  directiva de gasto (centro de administración de Microsoft 365 → **Copilot → Cost Management**). Sin esto, Cowork no
+  aparece.
+- Navegador o aplicación de escritorio (los plugins personalizados no funcionan en Cowork para móvil) y tenant sin
+  *Information Barriers*.
+- Python 3.11 o superior con `pip install pyyaml pillow jsonschema` (construcción del ZIP) y, solo para regenerar la lista
+  de herramientas, Node.js 24 con `npm install` en `hospital-bed-mcp`.
+- El MCP desplegado (pasos 1 a 4) y el contenido de Microsoft 365 sembrado (paso 5). No hace falta Copilot Studio ni
+  Agents Toolkit.
+
+**1. Preparar la autenticación (una vez)**
+
+1. **URI de redirección de Microsoft 365 en la app cliente** (la misma que el agente declarativo):
+
+   ```powershell
+   ./scripts/add-redirect-uri.ps1 -RedirectUri 'https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect'
+   ```
+
+2. **Registro de cliente OAuth** en el [Developer Portal de Teams](https://dev.teams.microsoft.com/tools/oauth-configuration)
+   → **+ New OAuth client registration** (con valores de `deployment.json` y `copilot-studio-oauth.json`):
+
+   | Campo | Valor |
+   |---|---|
+   | Registration name | `SAS Viya Camas MCP` |
+   | Base URL | `mcp_url` **sin** `/mcp` (`https://<app>.<entorno>.<región>.azurecontainerapps.io`): el dominio al que se puede enviar el token |
+   | Restrict usage by org | **My organization only** |
+   | Restrict usage by app | **Any Teams app (for testing and store validation only)**. Con *Existing Teams app*, el campo *Teams app ID* es obligatorio y **Save** no se activa; cuando el plugin esté cargado, puedes restringirlo a su `id` |
+   | Client ID · Client secret | `client_id` · `client_secret` |
+   | Authorization endpoint | `authorization_url` (`https://login.microsoftonline.com/<tenant>/oauth2/v2.0/authorize`) |
+   | Token endpoint · Refresh endpoint | `token_url` (los dos) |
+   | Scope | `scopes` (`api://<id-app-API>/Beds.Read offline_access`) |
+   | Enable PKCE | Activado |
+   | Client password authentication method | Request body parameters (por defecto) |
+
+3. **Save** y copia el **OAuth client registration ID**. Un mismo registro sirve para varios plugins y conectores si
+   admite *Any Teams app*. El que crea Agents Toolkit para el agente declarativo está restringido a la app del agente y
+   no sirve para el plugin.
+
+**2. Construir el ZIP**
+
+Desde `cowork-plugin`, guarda la URL del MCP y el ID del registro en dos ficheros (excluidos por `.gitignore`) y
+construye:
+
+```powershell
+cd ..\cowork-plugin
+Set-Content plugin\mcp-url.txt '<mcp_url de deployment.json>' -NoNewline
+Set-Content plugin\auth-ref.txt '<OAuth client registration ID>' -NoNewline
+python herramientas\build_plugin.py validate-skill skill\reunion-camas-sas-viya
+python herramientas\build_plugin.py build plugin --mcp-url (Get-Content plugin\mcp-url.txt) --auth-ref (Get-Content plugin\auth-ref.txt)
+```
+
+Genera `plugin\dist\camas-sas-viya.zip`. El script copia la aptitud, añade los iconos y la lista de herramientas,
+sustituye `{{MCP_URL}}`, cambia la autorización del conector a `OAuthPluginVault` con el ID del registro y valida el paquete
+contra el esquema del manifiesto v1.28 y las reglas de aptitudes y conectores de Microsoft Learn
+([Build plugins for Copilot Cowork](https://learn.microsoft.com/copilot/cowork/cowork-plugin-development)). Sin
+`--mcp-url` genera un ZIP solo con la aptitud (`-skills-only`).
+
+Ficheros de `cowork-plugin`:
+
+| Fichero | Contenido | Qué cambiar |
+|---|---|---|
+| `plugin/manifest.json` | Manifiesto (v1.28) con `{{MCP_URL}}` como marcador | `id`: un GUID nuevo por tenant (`[guid]::NewGuid()`); nombre, descripciones y desarrollador |
+| `plugin/plugin.config.json` | Aptitud, nombre del ZIP, fichero de herramientas e icono | — |
+| `plugin/sas-viya-camas-tools.static.json` | `tools/list` del MCP | Regenéralo si cambian las herramientas: `node herramientas\capturar_herramientas.mjs plugin\sas-viya-camas-tools.static.json` (levanta el MCP en local, sin token) |
+| `skill/reunion-camas-sas-viya/` | La aptitud y sus referencias | El nombre del sitio o la carpeta de SharePoint, si son otros |
+| `herramientas/build_plugin.py` | Construcción y validación del ZIP | — |
+
+**3. Cargar el plugin en Cowork**
+
+1. Abre https://copilot.cloud.microsoft con un usuario asignado a las apps de Entra ID.
+2. Menú izquierdo → **Complementos** → pestaña **Cowork** → **Agregar ▾ → Cargar** → `plugin\dist\camas-sas-viya.zip`
+   → **Solo usted** → **Publicar**.
+3. En **Agregado** aparece **Camas SAS Viya (demo)** con el aviso **«La conexión expiró»** y el botón **Reconectar**: es
+   lo normal mientras el usuario no ha iniciado sesión en el conector. Pulsa **Reconectar**, inicia sesión con Entra ID
+   y comprueba que el interruptor queda **activado**.
+4. Para actualizarlo: sube `version` en `plugin/manifest.json` (Cowork no acepta la misma versión ni una inferior),
+   vuelve a construir y carga el ZIP sin borrar el anterior.
+
+**4. Probar (tarea nueva de Cowork)**
+
+1. https://copilot.cloud.microsoft → **Nuevo** → selector **Cowork** (junto a *Chat*).
+2. «¿Qué ocupación esperamos en Medicina Interna del Hospital de Alicante los próximos 7 días?»: en el panel lateral
+   aparece la aptitud **reunion-camas-sas-viya**, llama a `score_data` sin pedir aprobación y da las cifras del
+   [acto 2](#acto-2--detalle-del-servicio-crítico).
+3. Repite los actos del [guion](#5-guion-de-la-demo). En Cowork, el acto 5 genera el parte en **Word** y el acto 7 la
+   propuesta al Comité con el MCP, la política y el plan de SharePoint y los recursos reales de correos y Teams.
+4. Comprueba las llamadas en los logs del MCP (eventos `tool_call` con el `actor` del usuario):
+   `az containerapp logs show -n ca-mcp-camas-sas-demo -g rg-camas-mcp-demo --tail 20 --format text`
+5. Al final de la demo, `/cost` muestra los créditos consumidos por la tarea.
+
+**5. Compartir con otros usuarios**
+
+- **Personas concretas:** en **Complementos → Cowork**, menú **…** del plugin → **Compartir**. Cada una inicia sesión en
+  el conector la primera vez.
+- **Toda la organización:** centro de administración de Microsoft 365 → **Agentes → Todos los agentes → Cargar un agente
+  personalizado** (el ZIP); aparece a los usuarios en **Descubrir**.
+- En los dos casos, los usuarios necesitan el rol `Camas.Lector`
+  (`./scripts/deploy.ps1 -ReaderUserPrincipalNames …`), lectura en el sitio de SharePoint y Cowork habilitado. Los correos
+  y chats sintéticos están solo en la cuenta de la demo.
+
+**Con el SAS Viya MCP Server real**, el plugin es el mismo cambiando el conector: `mcpServerUrl` con la URL del servidor
+de SAS, autorización `DynamicClientRegistration` (o `OAuthPluginVault` con un cliente de SAS Logon) y la lista de
+herramientas capturada de ese servidor; la aptitud se adapta como en el [paso 4 del apartado 8](#paso-4-adaptar-las-instrucciones-del-agente).
+
 ### Mantenimiento
 
 | Tarea | Cómo |
@@ -963,6 +1096,10 @@ Comité de Contingencia.
 | Agente declarativo: «Se ha producido un error» sin pedir inicio de sesión | Agente recién aprovisionado aún sin propagar: espera unos minutos y abre una conversación nueva. En los logs del MCP no aparece nada porque Copilot no llegó a llamarlo |
 | Agente declarativo: `AADSTS50011` al iniciar sesión en *SAS Viya Camas* | Falta `https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect` en la app cliente: `./scripts/add-redirect-uri.ps1` |
 | Agent Builder no muestra el MCP en *Conectores de Copilot* ni tiene herramientas | Agent Builder no admite acciones MCP: usa el agente declarativo con Agents Toolkit o Copilot Studio |
+| Cowork: el plugin muestra «La conexión expiró» | El usuario aún no ha iniciado sesión en el conector (o caducó el token): **Reconectar** en **Complementos → Cowork** |
+| Cowork: **Save** no se activa en el registro OAuth del Developer Portal | *Restrict usage by app* está en *Existing Teams app* sin *Teams app ID*: elige **Any Teams app** |
+| Cowork: no acepta el ZIP al cargarlo de nuevo | La `version` de `manifest.json` es igual o inferior a la cargada: súbela y vuelve a construir |
+| Cowork: no aparece el selector Cowork | Falta la facturación por uso (Copilot Credits) o el usuario no está en una directiva de gasto |
 
 ## 7. Exportación e importación de datos
 

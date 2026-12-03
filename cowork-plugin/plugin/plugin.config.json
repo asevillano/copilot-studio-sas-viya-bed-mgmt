@@ -1,0 +1,8 @@
+{
+  "zip_name": "camas-sas-viya.zip",
+  "skills": ["../skill/reunion-camas-sas-viya"],
+  "tools_file": "sas-viya-camas-tools.json",
+  "tools_static": "sas-viya-camas-tools.static.json",
+  "icon_text": "SV",
+  "icon_color": "#0B5CAD"
+}

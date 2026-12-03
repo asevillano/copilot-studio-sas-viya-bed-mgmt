@@ -1,0 +1,217 @@
+{
+  "tools": [
+    {
+      "name": "describe_demo",
+      "description": "Descubre hospitales ficticios, servicios, tablas, campos, modulos y limitaciones antes de consultar. No hay datos de pacientes ni conexion a SAS.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "query_data",
+      "description": "SIMULACION de query_data SAS: SQL SELECT de solo lectura sobre bed_history o data_dictionary (SQLite, no FedSQL). Consulta ingresos, altas y ocupacion historica. No modifica datos.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "target": {
+            "type": "string",
+            "const": "cas",
+            "default": "cas"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 100
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "default": 0
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "score_data",
+      "description": "SIMULACION de puntuacion de un modulo publicado (prevision de ocupacion de camas). Prevision explicable y escenarios (camas extra, altas adicionales); NO entrena ni ejecuta SAS. input_data requiere hospital_id y service.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "module_id": {
+            "type": "string",
+            "const": "bed-demand-demo",
+            "default": "bed-demand-demo"
+          },
+          "step_id": {
+            "type": "string",
+            "const": "score",
+            "default": "score"
+          },
+          "input_data": {
+            "type": "object",
+            "properties": {
+              "hospital_id": {
+                "type": "string",
+                "enum": [
+                  "HOSP-VAL",
+                  "HOSP-ALI",
+                  "HOSP-CAS"
+                ]
+              },
+              "service": {
+                "type": "string",
+                "enum": [
+                  "Medicina Interna",
+                  "Cirugia General",
+                  "Traumatologia",
+                  "UCI"
+                ]
+              },
+              "horizon_days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 14,
+                "default": 7
+              },
+              "additional_beds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 50,
+                "default": 0
+              },
+              "extra_discharges_per_day": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10,
+                "default": 0
+              }
+            },
+            "required": [
+              "hospital_id",
+              "service"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "input_data"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "export_report",
+      "description": "SIMULACION del parte diario de camas. Devuelve el contenido summary (Markdown) o csv dentro de la respuesta, no un enlace ni PDF. No exporta Visual Analytics.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "const": "bed-meeting-demo",
+            "default": "bed-meeting-demo"
+          },
+          "export_format": {
+            "type": "string",
+            "enum": [
+              "summary",
+              "csv"
+            ],
+            "default": "summary"
+          },
+          "hospital_id": {
+            "type": "string",
+            "enum": [
+              "HOSP-VAL",
+              "HOSP-ALI",
+              "HOSP-CAS"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "enum": [
+              "Medicina Interna",
+              "Cirugia General",
+              "Traumatologia",
+              "UCI"
+            ]
+          },
+          "horizon_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 14,
+            "default": 7
+          },
+          "additional_beds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50,
+            "default": 0
+          },
+          "extra_discharges_per_day": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10,
+            "default": 0
+          }
+        },
+        "required": [
+          "hospital_id",
+          "service"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    }
+  ]
+}
