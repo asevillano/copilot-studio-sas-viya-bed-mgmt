@@ -4,6 +4,12 @@
 2. [Arquitectura y seguridad](#2-arquitectura-y-seguridad)
 3. [Prerrequisitos](#3-prerrequisitos)
 4. [Despliegue desde cero](#4-despliegue-desde-cero)
+   - [Base común: MCP y contenido de Microsoft 365 (pasos 1 a 5)](#paso-1-probar-el-código-en-local-opcional)
+   - [A. Agente de Copilot Studio con el harness de Microsoft Copilot (nuevo harness; pasos 6 a 9)](#paso-6-crear-el-entorno-y-el-agente-en-copilot-studio)
+   - [B. Agente de Copilot Studio con el harness estándar](#alternativa-agente-con-el-harness-estándar)
+   - [C. Agente declarativo de Microsoft 365 Copilot con Agents Toolkit](#alternativa-agente-declarativo-de-microsoft-365-copilot-con-agents-toolkit)
+   - [D. Plugin de Copilot Cowork](#alternativa-plugin-de-copilot-cowork)
+   - [Mantenimiento](#mantenimiento)
 5. [Guion de la demo](#5-guion-de-la-demo)
 6. [Solución de problemas](#6-solución-de-problemas)
 7. [Exportación e importación de datos](#7-exportación-e-importación-de-datos)
@@ -247,6 +253,18 @@ nombres por defecto (`rg-camas-mcp-demo`, `ca-mcp-camas-sas-demo`…); sustitúy
 ## 4. Despliegue desde cero
 
 Los comandos se ejecutan desde la carpeta `hospital-bed-mcp`, salvo que se indique otra.
+
+Los pasos 1 a 5 (MCP y contenido de Microsoft 365) son comunes. Después, elige cómo se usa el asistente:
+
+| Aproximación | Dónde se usa | Correo, calendario y Teams | Parte para la reunión | Apartado |
+|---|---|---|---|---|
+| **A.** Copilot Studio, harness de Microsoft Copilot (nuevo) | Copilot Studio, Teams y Microsoft 365 Copilot | Work IQ | Word o PDF | [Pasos 6 a 9](#paso-6-crear-el-entorno-y-el-agente-en-copilot-studio) |
+| **B.** Copilot Studio, harness estándar | Copilot Studio, Teams y Microsoft 365 Copilot | Servidores MCP de Microsoft 365 (Agent 365) | Tabla o CSV | [Alternativa B](#alternativa-agente-con-el-harness-estándar) |
+| **C.** Agente declarativo con Agents Toolkit | Microsoft 365 Copilot, en **Agentes** | Capacidades del agente | Tabla o CSV | [Alternativa C](#alternativa-agente-declarativo-de-microsoft-365-copilot-con-agents-toolkit) |
+| **D.** Plugin de Copilot Cowork | Microsoft 365 Copilot, modo **Cowork** | Los datos de Microsoft 365 del usuario | Word o Excel | [Alternativa D](#alternativa-plugin-de-copilot-cowork) |
+
+El MCP, el contenido sintético y el guion de la demo son los mismos en las cuatro. El creador de agentes de Microsoft 365
+Copilot (Agent Builder) no admite herramientas MCP, por eso no es una opción.
 
 ### Paso 1. Probar el código en local (opcional)
 
